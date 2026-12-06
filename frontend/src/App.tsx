@@ -1,8 +1,9 @@
-import { Bookmark, History, Home as HomeIcon, User, Wrench } from "lucide-react";
+import { Bookmark, History, Lock, Home as HomeIcon, User, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Logo from "./components/Logo";
+import { Sheet } from "./components/ui";
 import { api, ApiError } from "./lib/api";
-import { preloadAds, showWatchAd } from "./lib/ads";
+import { preloadAds, unlockWithAd } from "./lib/ads";
 import { tg } from "./lib/tg";
 import { DEFAULT_PREFS, type AppConfig, type Me, type Playback, type Prefs, type VideoItem } from "./lib/types";
 import Player from "./player/Player";
@@ -35,6 +36,9 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
   const [fatal, setFatal] = useState("");
+  const [credits, setCredits] = useState(0);
+  const [gate, setGate] = useState<string | null>(null); // link waiting for an ad ("" = opened from the banner)
+  const [unlocking, setUnlocking] = useState(false);
   const toastTimer = useRef(0);
   const initialUrl = useRef(new URLSearchParams(location.search).get("u") ?? "").current;
 
@@ -60,7 +64,7 @@ export default function App() {
     (async () => {
       try {
         const [cfg, user] = await Promise.all([api.config(), api.me()]);
-        setConfig(cfg); configRef.current = cfg; preloadAds(cfg.ads); setMe(user); setPrefs({ ...DEFAULT_PREFS, ...user.prefs });
+        setConfig(cfg); configRef.current = cfg; preloadAds(cfg.ads); setMe(user); setCredits(user.credits ?? 0); setPrefs({ ...DEFAULT_PREFS, ...user.prefs });
         applyTheme(user.prefs?.theme ?? "auto");
         loadLists();
       } catch (e) {
@@ -73,24 +77,51 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const configRef = useRef<AppConfig | null>(null);
+  const creditsRef = useRef(0);
+  useEffect(() => { creditsRef.current = credits; }, [credits]);
   const prefsRef = useRef(prefs);
   useEffect(() => { prefsRef.current = prefs; applyTheme(prefs.theme); }, [prefs]);
 
   // Telegram back button closes the player
   useEffect(() => { tg.onBack(playback ? () => setPlayback(null) : null); }, [playback]);
 
-  const stream = useCallback(async (url: string) => {
+  const adsOn = !!config?.ads;
+  const perAd = config?.ads?.videos_per_ad ?? 0;
+
+  const stream = useCallback(async (url: string, skipGate = false) => {
+    const ads = configRef.current?.ads;
+    if (ads && !skipGate && creditsRef.current <= 0) { setGate(url); return; } // no free videos left: offer the ad button
     setBusy(true);
     try {
       const pb = await api.resolve(url);
-      await showWatchAd(configRef.current?.ads); // one ad per watch (admin panel -> Ads); never blocks on failure
+      if (pb.credits !== undefined) setCredits(pb.credits);
       setPlayback(pb);
       tg.haptic("success");
+      if (ads && pb.credits !== undefined && pb.credits > 0) toast(`${pb.credits} free video${pb.credits === 1 ? "" : "s"} left`);
     } catch (e) {
       tg.haptic("error");
-      toast(e instanceof ApiError ? e.message : "Something went wrong");
+      if (e instanceof ApiError && e.code === "ad_required") { setCredits(0); setGate(url); }
+      else toast(e instanceof ApiError ? e.message : "Something went wrong");
     } finally { setBusy(false); }
   }, [toast]);
+
+  const unlock = async () => {
+    const ads = configRef.current?.ads;
+    if (!ads || unlocking) return;
+    tg.haptic("medium");
+    setUnlocking(true);
+    const r = await unlockWithAd(ads, creditsRef.current);
+    setUnlocking(false);
+    setCredits(r.credits);
+    toast(r.message);
+    if (r.ok) {
+      tg.haptic("success");
+      const pending = gate;
+      setGate(null);
+      creditsRef.current = r.credits; // so the pending video is not gated again before React re-renders
+      if (pending) stream(pending, true);
+    } else tg.haptic("error");
+  };
 
   // auto-open a link handed over by the bot (?u=...)
   const handed = useRef(false);
@@ -135,7 +166,7 @@ export default function App() {
   return (
     <div className="app">
       <main className="scroll" key={tab}>
-        {tab === "home" && <Home me={me} config={config} history={history} saved={saved} initialUrl={initialUrl} busy={busy} onStream={stream} onOpen={openItem} goto={setTab} toast={toast} />}
+        {tab === "home" && <Home me={me} config={config} credits={credits} unlocking={unlocking} onUnlock={unlock} history={history} saved={saved} initialUrl={initialUrl} busy={busy} onStream={stream} onOpen={openItem} goto={setTab} toast={toast} />}
         {tab === "history" && <HistoryScreen items={history} onOpen={openItem} onClear={clearHistory}
           onRemove={async (v) => { setHistory((h) => (h ?? []).filter((x) => x.key !== v.key)); api.removeHistory(v.key).catch(() => {}); }} />}
         {tab === "saved" && <SavedScreen items={saved} onOpen={openItem}
@@ -156,6 +187,14 @@ export default function App() {
           onProgress={onProgress}
           onFail={(error) => api.failure({ url: playback.source_url, provider: playback.provider, error }).catch(() => {})}
           onReport={(reason) => { api.reportContent({ url: playback.source_url, title: playback.title, reason, note: "" }).then(() => toast("Thanks, we'll review it")).catch(() => toast("Couldn't send report")); }} />
+      )}
+      {gate !== null && config?.ads && (
+        <Sheet title="Unlock free videos" onClose={() => !unlocking && setGate(null)}>
+          <p className="sub" style={{ marginBottom: 4 }}>Watch one short ad and enjoy {perAd} video{perAd === 1 ? "" : "s"} for free.</p>
+          <button className="btn block" onClick={unlock} disabled={unlocking}>
+            <Lock size={17} strokeWidth={2} />{unlocking ? "Loading ad…" : `Watch 1 ad to unlock ${perAd} video${perAd === 1 ? "" : "s"}`}
+          </button>
+        </Sheet>
       )}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </div>

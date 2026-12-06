@@ -1,4 +1,4 @@
-import { ClipboardPaste, Link2, Play } from "lucide-react";
+import { ClipboardPaste, Link2, Lock, Play } from "lucide-react";
 import { useState } from "react";
 import Logo from "../components/Logo";
 import { SkeletonRail, VideoCard, Empty } from "../components/ui";
@@ -9,6 +9,9 @@ import type { AppConfig, Me, VideoItem } from "../lib/types";
 interface Props {
   me: Me | null;
   config: AppConfig | null;
+  credits: number;
+  unlocking: boolean;
+  onUnlock: () => void;
   history: VideoItem[] | null;
   saved: VideoItem[] | null;
   initialUrl: string;
@@ -24,7 +27,7 @@ export function Avatar({ me, large }: { me: Me | null; large?: boolean }) {
   return <div className={`avatar${large ? " lg" : ""}`}>{me?.photo_url ? <img src={me.photo_url} alt="" referrerPolicy="no-referrer" /> : initial}</div>;
 }
 
-export default function Home({ me, config, history, saved, initialUrl, busy, onStream, onOpen, goto, toast }: Props) {
+export default function Home({ me, config, credits, unlocking, onUnlock, history, saved, initialUrl, busy, onStream, onOpen, goto, toast }: Props) {
   const [url, setUrl] = useState(initialUrl);
   const cont = (history ?? []).filter((h) => !h.finished && (h.position ?? 0) > 5);
   const recent = (history ?? []).slice(0, 6);
@@ -62,7 +65,13 @@ export default function Home({ me, config, history, saved, initialUrl, busy, onS
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-label="Video URL" />
           <button type="button" className="chip-btn" onClick={paste}><ClipboardPaste size={16} strokeWidth={1.75} />Paste</button>
         </form>
-        <button className="btn block" onClick={go} disabled={busy || !url.trim()}>
+        {config?.ads && credits <= 0 && (
+          <button className="btn block" onClick={onUnlock} disabled={unlocking}>
+            <Lock size={17} strokeWidth={2} />{unlocking ? "Loading ad…" : `Watch 1 ad to unlock ${config.ads.videos_per_ad} video${config.ads.videos_per_ad === 1 ? "" : "s"}`}
+          </button>
+        )}
+        {config?.ads && credits > 0 && <p className="sub" style={{ marginTop: 10 }}>{credits} free video{credits === 1 ? "" : "s"} left</p>}
+        <button className={`btn block${config?.ads && credits <= 0 ? " ghost" : ""}`} onClick={go} disabled={busy || !url.trim()}>
           <Play size={17} strokeWidth={2} fill="currentColor" />{busy ? "Preparing…" : "Start Streaming"}
         </button>
       </section>

@@ -13,6 +13,7 @@ export interface Me {
   photo_url: string;
   created_at: number;
   prefs: Prefs;
+  credits?: number;
 }
 
 export interface VideoItem {
@@ -39,6 +40,7 @@ export interface Playback {
   duration: number;
   mixed_content: boolean;
   resume_at: number;
+  credits?: number; // free videos left (only when ads are on)
 }
 
 export interface ProviderInfo {
@@ -50,8 +52,7 @@ export interface ProviderInfo {
 export interface AdsConfig {
   zone_id: string;
   format: "interstitial" | "pop";
-  every_n: number;
-  cooldown_s: number;
+  videos_per_ad: number;
   timeout_s: number;
 }
 

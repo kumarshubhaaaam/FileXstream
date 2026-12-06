@@ -17,8 +17,8 @@ class AdsIn(BaseModel):
     enabled: bool = False
     zone_id: str = Field("", max_length=20)
     format: str = Field("interstitial", max_length=20)
-    every_n: int = 1
-    cooldown_s: int = 0
+    videos_per_ad: int = 3
+    strict: bool = False
     timeout_s: int = 45
 
 

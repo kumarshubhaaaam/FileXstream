@@ -17,7 +17,9 @@ PB_REWARDS = ("valued", "not_valued")
 PB_MACROS = ("ymid", "zone_id", "sub_zone_id", "event_type", "reward_event_type", "estimated_price", "request_var", "telegram_id")
 _YMID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 
-DEFAULTS = {"enabled": False, "zone_id": "", "format": "interstitial", "every_n": 1, "cooldown_s": 0, "timeout_s": 45}
+# One ad unlocks `videos_per_ad` free videos. strict = grant only after Monetag's postback says the view was paid.
+DEFAULTS = {"enabled": False, "zone_id": "", "format": "interstitial", "videos_per_ad": 3, "strict": False, "timeout_s": 45}
+MIN_AD_SECONDS = 3  # a claim sooner than this after ad start can't be a real view
 
 
 class AdsError(ValueError):
@@ -35,8 +37,7 @@ def normalize(raw: dict) -> dict:
     if fmt not in FORMATS:
         raise AdsError("Unknown ad format")
     out["format"] = fmt
-    for key, lo, hi, label in (("every_n", 1, 50, "Show an ad every N watches"), ("cooldown_s", 0, 3600, "Cooldown"),
-                               ("timeout_s", 10, 120, "Ad timeout")):
+    for key, lo, hi, label in (("videos_per_ad", 1, 50, "Free videos per ad"), ("timeout_s", 10, 120, "Ad timeout")):
         try:
             v = int(raw.get(key, DEFAULTS[key]))
         except (TypeError, ValueError):
@@ -45,6 +46,7 @@ def normalize(raw: dict) -> dict:
             raise AdsError(f"{label} must be between {lo} and {hi}")
         out[key] = v
     out["enabled"] = bool(raw.get("enabled", False))
+    out["strict"] = bool(raw.get("strict", False))
     if out["enabled"] and not out["zone_id"]:
         raise AdsError("Enter your Monetag zone ID before turning ads on")
     return out
@@ -59,8 +61,22 @@ def public_view(settings_doc: dict) -> dict | None:
     a = current(settings_doc)
     if not (a["enabled"] and a["zone_id"]):
         return None
-    return {"zone_id": a["zone_id"], "format": a["format"], "every_n": a["every_n"],
-            "cooldown_s": a["cooldown_s"], "timeout_s": a["timeout_s"]}
+    return {"zone_id": a["zone_id"], "format": a["format"], "videos_per_ad": a["videos_per_ad"],
+            "timeout_s": a["timeout_s"]}
+
+
+def claim_decision(sess: dict | None, tg_id: int, strict: bool, now: float) -> str:
+    """Decide whether an ad attempt may be turned into free videos. Pure.
+    -> 'grant' | 'pending' (strict: wait for the postback) | 'claimed' | 'invalid' | 'too_fast'."""
+    if not sess or sess.get("tg_id") != tg_id:
+        return "invalid"
+    if sess.get("claimed"):
+        return "claimed"
+    if now - float(sess.get("ts", 0)) < MIN_AD_SECONDS:
+        return "too_fast"
+    if strict and sess.get("pb_impression_reward") != "valued":
+        return "pending"
+    return "grant"
 
 
 def day_key(ts: float | None = None) -> str:

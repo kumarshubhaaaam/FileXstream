@@ -57,6 +57,31 @@ async def ad_start(user: dict = Depends(current_user)):
     return {"ymid": ymid}
 
 
+class AdClaimIn(BaseModel):
+    ymid: str = Field(max_length=64)
+
+
+@router.post("/ads/claim", dependencies=[rate_limit("ad-claim", 60)])
+async def ad_claim(b: AdClaimIn, user: dict = Depends(current_user)):
+    """Turn one finished ad into `videos_per_ad` free videos. One ymid can be claimed once, only by its owner."""
+    s = await get_settings()
+    view = ads_core.public_view(s)
+    if not view:
+        return {"status": "off", "credits": user.get("credits", 0)}
+    db = get_db()
+    sess = await db.ad_sessions.find_one({"_id": b.ymid})
+    verdict = ads_core.claim_decision(sess, user["tg_id"], ads_core.current(s)["strict"], time.time())
+    if verdict != "grant":
+        return {"status": verdict, "credits": user.get("credits", 0)}
+    won = await db.ad_sessions.update_one({"_id": b.ymid, "tg_id": user["tg_id"], "claimed": {"$exists": False}},
+                                          {"$set": {"claimed": time.time()}})
+    if not won.modified_count:
+        return {"status": "claimed", "credits": user.get("credits", 0)}
+    doc = await db.users.find_one_and_update({"tg_id": user["tg_id"]}, {"$inc": {"credits": view["videos_per_ad"]}},
+                                             return_document=True)
+    return {"status": "granted", "credits": doc.get("credits", 0), "videos": view["videos_per_ad"]}
+
+
 @router.post("/ads/event", dependencies=[rate_limit("ad-event", 60)])
 async def ad_event(b: AdEventIn, user: dict = Depends(current_user)):
     """Counts ad outcomes per day for the admin panel (no personal data stored)."""
@@ -72,6 +97,7 @@ async def me(user: dict = Depends(current_user)):
         "id": user["tg_id"], "first_name": user.get("first_name", ""), "last_name": user.get("last_name", ""),
         "username": user.get("username", ""), "photo_url": user.get("photo_url", ""),
         "created_at": user.get("created_at"), "prefs": user.get("prefs", {}),
+        "credits": user.get("credits", 0),
     }
 
 
@@ -104,14 +130,23 @@ async def resolve_link(body: ResolveIn, user: dict = Depends(current_user)):
     if any(host == b or host.endswith("." + b) for b in s["blocked_hosts"]) or video_key(url) in s["blocked_keys"]:
         raise HTTPException(451, "This content has been blocked by moderators")
     db = get_db()
+    gated = ads_core.public_view(s) is not None  # ads on: each video costs one credit earned by watching an ad
+    if gated and user.get("credits", 0) <= 0:
+        raise HTTPException(402, {"message": "Watch an ad to unlock more videos", "code": "ad_required"})
     try:
         pb = await resolve(url, s["providers"])
     except ResolveError as e:
         await db.failures.insert_one({"tg_id": user["tg_id"], "url": url, "provider": "", "stage": "resolve",
                                       "code": e.code, "error": str(e), "created_at": time.time()})
         raise HTTPException(422, {"message": str(e), "code": e.code})
-    await db.sessions.insert_one({"tg_id": user["tg_id"], "provider": pb.provider, "created_at": time.time()})
     out = pb.dict()
+    if gated:  # charge only after the link resolved, so a broken link never costs a credit
+        left = await db.users.find_one_and_update({"tg_id": user["tg_id"], "credits": {"$gt": 0}}, {"$inc": {"credits": -1}},
+                                                  return_document=True)
+        if left is None:
+            raise HTTPException(402, {"message": "Watch an ad to unlock more videos", "code": "ad_required"})
+        out["credits"] = left.get("credits", 0)
+    await db.sessions.insert_one({"tg_id": user["tg_id"], "provider": pb.provider, "created_at": time.time()})
     out["key"] = video_key(url)
     prev = await db.history.find_one({"tg_id": user["tg_id"], "key": out["key"]})
     out["resume_at"] = prev.get("position", 0) if prev and not prev.get("finished") else 0

@@ -2,14 +2,10 @@ import { api } from "./api";
 import type { AdsConfig } from "./types";
 
 type Handler = (arg?: unknown) => Promise<unknown>;
-const sleep = <T,>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms));
 let handler: Handler | null = null;
 let handlerZone = "";
 
-const KEY = "fx_ads";
-interface State { count: number; last: number }
-const load = (): State => { try { return { count: 0, last: 0, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return { count: 0, last: 0 }; } };
-const save = (s: State) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode */ } };
+const sleep = <T,>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms));
 const report = (e: "requested" | "completed" | "failed" | "skipped") => { api.adEvent(e).catch(() => {}); };
 
 async function getHandler(zone: string): Promise<Handler> {
@@ -20,39 +16,47 @@ async function getHandler(zone: string): Promise<Handler> {
   return handler;
 }
 
-/** Warm the SDK as soon as the config arrives, so the ad appears instantly on the first watch. */
+/** Warm the SDK as soon as the config arrives, so the ad starts instantly when the user taps the button. */
 export function preloadAds(cfg?: AdsConfig | null) {
   if (cfg?.zone_id) getHandler(cfg.zone_id).catch(() => {});
 }
 
+export interface UnlockResult { ok: boolean; credits: number; message: string }
+
 /**
- * One ad per watch, controlled from the admin panel (every N watches, cooldown, format).
- * Never throws and never blocks playback for longer than the admin-set timeout: if the ad
- * fails, has no fill or is closed, the video simply starts.
+ * Runs when the user taps "Watch 1 ad to unlock N videos" (ads never start on their own).
+ * Flow: ask the server for a ymid -> show the Monetag ad -> ask the server to turn that ymid into free videos.
+ * The server grants the videos (and decides whether to wait for Monetag's postback), so they can't be faked here.
  */
-export async function showWatchAd(cfg?: AdsConfig | null): Promise<void> {
-  if (!cfg?.zone_id) return;
-  const st = load();
-  st.count += 1;
-  const due = st.count % Math.max(1, cfg.every_n) === 0;
-  const cooling = cfg.cooldown_s > 0 && Date.now() - st.last < cfg.cooldown_s * 1000;
-  if (!due || cooling) { save(st); report("skipped"); return; }
+export async function unlockWithAd(cfg: AdsConfig, current: number): Promise<UnlockResult> {
   report("requested");
+  const fail = (message: string): UnlockResult => { report("failed"); return { ok: false, credits: current, message }; };
+  let ymid: string | null = null;
+  try { ymid = (await api.adStart()).ymid; } catch { /* handled below */ }
+  if (!ymid) return fail("Couldn't start the ad. Please try again.");
   try {
-    // ymid = id of this ad attempt. Monetag sends it back in the server-to-server postback, which is how
-    // the admin panel can show verified (paid) views. If the request is slow or fails, the ad still runs.
-    const ymid = await Promise.race([api.adStart().then((r) => r.ymid).catch(() => null), sleep(1500, null)]);
-    const opts = { ...(ymid ? { ymid } : {}), requestVar: "watch" };
     const show = await getHandler(cfg.zone_id);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const opts = { ymid, requestVar: "unlock" };
     const run = show(cfg.format === "pop" ? { type: "pop", ...opts } : opts);
     run.catch(() => {}); // a late rejection after the timeout must not surface as an unhandled error
     await Promise.race([
       run,
       new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("ad timeout")), cfg.timeout_s * 1000); }),
     ]).finally(() => clearTimeout(timer));
-    st.last = Date.now(); save(st); report("completed");
   } catch {
-    save(st); report("failed");
+    return fail("No ad available right now. Please try again in a moment.");
   }
+  report("completed");
+  // In strict mode the server waits for Monetag's postback, which can arrive a few seconds later.
+  for (let i = 0; i < 8; i++) {
+    try {
+      const r = await api.adClaim(ymid);
+      if (r.status === "granted") return { ok: true, credits: r.credits, message: `${r.videos ?? cfg.videos_per_ad} free videos unlocked` };
+      if (r.status === "claimed") return { ok: r.credits > 0, credits: r.credits, message: "Already unlocked" };
+      if (r.status !== "pending" && r.status !== "too_fast") return { ok: false, credits: r.credits, message: "Couldn't unlock. Please watch the ad again." };
+    } catch { /* retry */ }
+    await sleep(1500, null);
+  }
+  return { ok: false, credits: current, message: "The ad couldn't be confirmed. Please try again." };
 }

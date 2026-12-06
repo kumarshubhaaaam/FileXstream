@@ -162,7 +162,7 @@ function AdsView() {
   const save = async (patch: Record<string, unknown> = {}) => {
     setBusy(true); setNote(null);
     const body = { ...f, ...patch };
-    try { await adminApi.call("PUT", "/ads", { ...body, every_n: Number(body.every_n), cooldown_s: Number(body.cooldown_s), timeout_s: Number(body.timeout_s) }); setF(body); setNote({ ok: true, text: "Saved. Live for users within a few seconds." }); }
+    try { await adminApi.call("PUT", "/ads", { ...body, videos_per_ad: Number(body.videos_per_ad), timeout_s: Number(body.timeout_s) }); setF(body); setNote({ ok: true, text: "Saved. Live for users within a few seconds." }); }
     catch (e) { setNote({ ok: false, text: (e as Error).message }); }
     finally { setBusy(false); reload(); }
   };
@@ -193,12 +193,12 @@ function AdsView() {
             <option value="interstitial">Rewarded Interstitial (in-app, recommended)</option>
             <option value="pop">Rewarded Popup (opens advertiser page)</option>
           </select>
-          <label className="hint">Show an ad every N watches (1 = every video)</label>
-          <input className="in" type="number" min={1} max={50} value={f.every_n} onChange={(e) => set("every_n", e.target.value)} />
-          <label className="hint">Minimum seconds between ads for one user (0 = no limit)</label>
-          <input className="in" type="number" min={0} max={3600} value={f.cooldown_s} onChange={(e) => set("cooldown_s", e.target.value)} />
-          <label className="hint">Give up and start the video if the ad takes longer than (seconds)</label>
+          <label className="hint">Free videos unlocked by one ad (button says "Watch 1 ad to unlock N videos")</label>
+          <input className="in" type="number" min={1} max={50} value={f.videos_per_ad} onChange={(e) => set("videos_per_ad", e.target.value)} />
+          <label className="hint">Give up if the ad takes longer than (seconds). Nothing is unlocked if the ad fails.</label>
           <input className="in" type="number" min={10} max={120} value={f.timeout_s} onChange={(e) => set("timeout_s", e.target.value)} />
+          <div className="cell" style={{ padding: 0 }}><span className="k">Unlock only after Monetag confirms a paid view (needs the postback below)</span>
+            <button className="switch" role="switch" aria-checked={!!f.strict} aria-label="Require Monetag confirmation" disabled={busy} onClick={() => set("strict", !f.strict)} /></div>
           <div style={{ display: "flex", gap: 8 }}><button className="btn sm" disabled={busy} onClick={() => save()}>Save settings</button></div>
         </div>
       </div>
@@ -227,7 +227,7 @@ function AdsView() {
           </div>))}
         {(w.pb_unmatched > 0 || w.pb_mismatch > 0) && <div className="pad"><p className="hint">{w.pb_unmatched} postbacks had an unknown ymid and {w.pb_mismatch} belonged to a different user. They were ignored.</p></div>}
         {!w.pb_impressions && w.completed > 0 && <div className="pad"><p className="err">Ads are being watched but Monetag has not confirmed any. Check that the postback URL above is pasted in Monetag.</p></div>}
-        <div className="pad"><p className="hint">Earnings shown are Monetag's estimate; your Monetag dashboard is the final number. A video only starts after the ad finishes, closes, fails or times out, so a bad ad never blocks playback.</p></div>
+        <div className="pad"><p className="hint">Earnings shown are Monetag's estimate; your Monetag dashboard is the final number. Users must tap the unlock button to see an ad; ads never start by themselves.</p></div>
       </div>
     </>
   );
