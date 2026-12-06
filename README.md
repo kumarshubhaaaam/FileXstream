@@ -52,20 +52,26 @@ Tests: `cd backend && python -m unittest discover -s tests`.
 
 HDPlay4u is **opt-in and authorization-based**. There is no built-in endpoint: until you paste the embed and/or API details that HDPlay4u authorized for you, every HDPlay4u link returns a clear *"no authorized API or embed is configured"* error. Nothing is scraped, proxied, or worked around, and DRM or auth-gated streams are not bypassed.
 
-**Supported links** (host must be in `HDPLAY4U_HOSTS`; the IMDb ID `tt0000000` is required):
+**Supported links** (host must be in `HDPLAY4U_HOSTS`, default `hdplay4u.tv` and `www.hdplay4u.tv`; the IMDb ID `tt0000000` is required):
 
 | Kind | Examples |
 |---|---|
-| Movie | `https://hdplay4u.com/movie/tt0111161`, `.../watch/movie/tt0111161`, `.../embed?imdb=tt0111161` |
-| Episode | `.../tv/tt0944947/3/9`, `.../tv/tt0944947/3-9`, `.../tv/tt0944947/3x9`, `.../series/tt0944947/s03e09`, `.../series/tt0944947/season-3/episode-9`, `.../embed/tt0944947?season=3&episode=9` (`s=`/`e=` also work) |
+| Episode (verified site format) | `https://hdplay4u.tv/series/tt12004706/s-05/ep-01` (any season 0-999 and episode 1-9999, e.g. `s-12/ep-105`) |
+| Episode (other forms also parsed) | `.../tv/tt0944947/3/9`, `.../3-9`, `.../3x9`, `.../s03e09`, `.../season-3/episode-9`, `?season=3&episode=9` (`s=`/`e=`) |
+| Movie (pattern not verified against the site) | `.../movie/tt0111161`, `.../embed?imdb=tt0111161` |
 
-A series link without season and episode, a missing IMDb ID, or an out-of-range number (season 0-99, episode 1-9999) is rejected with a specific message.
+A series link without season and episode, a missing IMDb ID, or an out-of-range number is rejected with a specific message.
+
+**Why HDPlay4u links used to fail:** the first version only knew `hdplay4u.com`. A `hdplay4u.tv` link was therefore not recognised as HDPlay4u, fell into the generic direct-video probe, received an HTML page, and failed with "not a supported video stream". The host list is now `hdplay4u.tv` and `s-05/ep-01` parsing is covered by tests.
+
+**Current limitation (important):** no official HDPlay4u API or embed documentation could be found, and `hdplay4u.tv/series/...` is a full player *page* (its own UI, "Powered by HDHub4u"), not a documented embed endpoint. This build therefore plays HDPlay4u only through what you configure below, and refuses with a clear error otherwise. It does not scrape the page for streams or bypass anything. If you obtain an embed/API authorization, an example embed template for the verified URL shape is `HDPLAY4U_EMBED_EPISODE=https://hdplay4u.tv/series/{imdb}/s-{season2}/ep-{episode2}`. Before showing an embed the server checks that the page allows being framed from your `PUBLIC_URL` (`X-Frame-Options` / CSP `frame-ancestors`); if it does not, you get "HDPlay4u does not allow its player to be embedded here" instead of a blank player.
 
 **Configure** (`.env`, see `.env.example`). Use either or both; placeholders are `{imdb}`, `{season}`, `{episode}`:
 
 - **Embed:** `HDPLAY4U_EMBED_MOVIE`, `HDPLAY4U_EMBED_EPISODE` (https only). The embed host is added to the CSP `frame-src` and Permissions-Policy automatically, and shown in the existing embed player.
 - **API:** `HDPLAY4U_API_BASE`, `HDPLAY4U_API_KEY`, `HDPLAY4U_KEY_HEADER` (default `X-API-Key`), `HDPLAY4U_API_MOVIE`, `HDPLAY4U_API_EPISODE`, `HDPLAY4U_PREFER=hls|mp4`. The JSON is expected to carry `hls` / `m3u8` and/or `sources[]` (`url`, `quality`) under the top level or `result`/`data`; adjust the paths to match HDPlay4u's documentation. HLS/MP4 then plays in the app's own player, so quality, audio tracks and subtitles come from the stream's manifest, as for any HLS link. If the API gives a definite "gone" / key-rejected answer it is shown as is; on a transient failure the embed is used as a fallback when configured.
-- `HDPLAY4U_EMBED_CHECK=true` probes the embed's first KB; only a 404/410 counts as unavailable.
+- `HDPLAY4U_EMBED_CHECK=true` probes the embed's first KB: 404/410 = unavailable, and a framing ban (see above) is reported. Other probe failures let the embed try.
+- `HDPLAY4U_META=true` reads the title and poster (`og:title`, `og:image`, at most 64 KB) from the pasted page, and a 404 there means the episode does not exist. Metadata only; no stream is extracted.
 
 **Behaviour**
 - Admin -> **Providers** has an HDPlay4u toggle (like the others); disabled returns "playback is currently disabled".

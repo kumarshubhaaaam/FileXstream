@@ -9,7 +9,7 @@ import time
 from urllib.parse import urlsplit
 
 from .config import settings
-from .hdplay4u_core import HDError, Target, build_url, host_matches, parse_api, parse_target
+from .hdplay4u_core import HDError, Target, build_url, frame_blocked, host_matches, parse_api, parse_meta, parse_target
 from .ssrf import UnsafeURL, safe_request, validate_url
 
 _cache: dict[str, tuple[float, object]] = {}
@@ -73,15 +73,31 @@ async def _embed(t: Target) -> str:
     except UnsafeURL as e:
         raise HDError(f"HDPlay4u embed address blocked: {e}", "blocked")
     if settings.hdplay4u_embed_check:
-        try:  # first KB only; only a definite "gone" answer fails, anything else lets the embed try
+        try:  # first KB only. A definite "gone" answer, or a page that forbids framing, fails with the real reason.
             resp, _, _ = await safe_request("GET", url, headers={"Range": "bytes=0-1023"}, read_limit=1024)
+        except Exception:
+            resp = None  # unreachable probe: let the embed try
+        if resp is not None:
             if resp.status_code in (404, 410):
                 raise HDError("This title or episode is not available on HDPlay4u", "expired")
-        except HDError:
-            raise
-        except Exception:
-            pass
+            why = frame_blocked(getattr(resp, "headers", {}), settings.public_url)
+            if why:
+                raise HDError(f"HDPlay4u does not allow its player to be embedded here ({why}). "
+                              "An embed authorization from HDPlay4u is needed for this site", "forbidden")
     return url
+
+
+async def _meta(url: str) -> dict:
+    """Title/poster from the pasted page's own <head> (<=64 KB). 404/410 = the episode does not exist. Never fails playback."""
+    try:
+        resp, body, _ = await safe_request("GET", url, headers={"Accept": "text/html"}, timeout=6, read_limit=65536)
+    except Exception:
+        return {}
+    if resp.status_code in (404, 410):
+        raise HDError("This title or episode is not available on HDPlay4u", "expired")
+    if resp.status_code >= 400:
+        return {}
+    return parse_meta(body.decode("utf-8", "ignore"))
 
 
 async def resolve_playback(url: str):
@@ -95,6 +111,7 @@ async def resolve_playback(url: str):
     hit = _cache.get(key)
     if hit and time.monotonic() - hit[0] < _TTL:
         return hit[1]
+    meta = await _meta(url) if settings.hdplay4u_meta else {}
     api_err = None
     pb = None
     if settings.hdplay4u_api_base and settings.hdplay4u_api_key:
@@ -104,7 +121,7 @@ async def resolve_playback(url: str):
                 await validate_url(r["stream"])
             except UnsafeURL as e:
                 raise HDError(f"This video's stream address was blocked: {e}", "blocked")
-            pb = Playback("hdplay4u", r["kind"], r["stream"], url, r["title"] or t.label, r["thumbnail"], r["duration"],
+            pb = Playback("hdplay4u", r["kind"], r["stream"], url, r["title"] or meta.get("title") or t.label, r["thumbnail"] or meta.get("thumbnail", ""), r["duration"],
                           r["stream"].startswith("http://"))
         except HDError as e:
             api_err = e
@@ -117,7 +134,7 @@ async def resolve_playback(url: str):
             if api_err:
                 raise api_err
             raise
-        pb = Playback("hdplay4u", "embed", src, url, t.label)
+        pb = Playback("hdplay4u", "embed", src, url, meta.get("title") or t.label, meta.get("thumbnail", ""))
     if len(_cache) > 256:
         _cache.clear()
     _cache[key] = (time.monotonic(), pb)

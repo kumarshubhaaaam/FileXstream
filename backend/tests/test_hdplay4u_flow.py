@@ -16,7 +16,8 @@ async def safe_request(method, url, headers=None, timeout=None, read_limit=0):
     CALLS.append((url, headers))
     if MODE.get("raise"): raise MODE["raise"]
     st = MODE.get("http", 200)
-    return types.SimpleNamespace(status_code=st), json.dumps(MODE.get("body", {})).encode(), url
+    raw = MODE["raw"] if "raw" in MODE else json.dumps(MODE.get("body", {})).encode()
+    return types.SimpleNamespace(status_code=st, headers=MODE.get("headers", {})), raw, url
 
 
 async def validate_url(u):
@@ -31,12 +32,12 @@ from app.providers import PROVIDERS, ResolveError, detect_provider, resolve  # n
 import dataclasses  # noqa: E402
 
 run = asyncio.run
-EP = "https://hdplay4u.com/tv/tt0944947/3/9"
-MOV = "https://hdplay4u.com/movie/tt0111161"
+EP = "https://hdplay4u.tv/series/tt12004706/s-05/ep-01"
+MOV = "https://hdplay4u.tv/movie/tt0111161"
 
 
 def cfg(**kw):
-    base = dict(hdplay4u_embed_movie="", hdplay4u_embed_episode="", hdplay4u_api_base="", hdplay4u_api_key="", hdplay4u_embed_check=False)
+    base = dict(hdplay4u_embed_movie="", hdplay4u_embed_episode="", hdplay4u_api_base="", hdplay4u_api_key="", hdplay4u_embed_check=False, hdplay4u_meta=False, public_url="https://app.example")
     base.update(kw)
     for k, v in base.items():
         object.__setattr__(settings, k, v)  # frozen dataclass: tests only
@@ -57,6 +58,7 @@ class Flow(unittest.TestCase):
     def test_registered_and_detected(self):
         self.assertIn("hdplay4u", PROVIDERS)
         self.assertEqual(detect_provider(EP), "hdplay4u")
+        self.assertEqual(detect_provider("https://www.hdplay4u.tv/series/tt12004706/s-01/ep-08"), "hdplay4u")
         self.assertEqual(detect_provider("https://savefiles.com/ABCD1234"), "savefiles")
         self.assertEqual(detect_provider("https://youtu.be/dQw4w9WgXcQ"), "youtube")
         self.assertEqual(detect_provider("https://x.com/a.mp4"), "mp4")
@@ -71,15 +73,15 @@ class Flow(unittest.TestCase):
 
     def test_bad_link(self):
         cfg(hdplay4u_embed_movie="https://embed.example/m/{imdb}")
-        self.assertEqual(err("https://hdplay4u.com/tv/tt0944947").code, "unsupported")
-        self.assertEqual(err("https://hdplay4u.com/about").code, "unsupported")
+        self.assertEqual(err("https://hdplay4u.tv/series/tt12004706").code, "unsupported")
+        self.assertEqual(err("https://hdplay4u.tv/about").code, "unsupported")
 
     def test_embed_movie_and_episode(self):
         cfg(hdplay4u_embed_movie="https://embed.example/m/{imdb}", hdplay4u_embed_episode="https://embed.example/t/{imdb}/{season}/{episode}")
         pb = run(resolve(MOV, {}))
         self.assertEqual((pb.provider, pb.kind, pb.src, pb.source_url), ("hdplay4u", "embed", "https://embed.example/m/tt0111161", MOV))
         pb = run(resolve(EP, {}))
-        self.assertEqual(pb.src, "https://embed.example/t/tt0944947/3/9"); self.assertIn("S03E09", pb.title)
+        self.assertEqual(pb.src, "https://embed.example/t/tt12004706/5/1"); self.assertIn("S05E01", pb.title)
 
     def test_episode_without_episode_embed(self):
         cfg(hdplay4u_embed_movie="https://embed.example/m/{imdb}")
@@ -104,7 +106,7 @@ class Flow(unittest.TestCase):
         pb = run(resolve(EP, {}))
         self.assertEqual((pb.kind, pb.src, pb.title), ("hls", "https://cdn.example/a.m3u8", "Show"))
         url, hdrs = CALLS[0]
-        self.assertEqual(url, "https://api.example/tv/tt0944947/3/9"); self.assertEqual(hdrs["X-API-Key"], "K123"); self.assertNotIn("K123", url)
+        self.assertEqual(url, "https://api.example/tv/tt12004706/5/1"); self.assertEqual(hdrs["X-API-Key"], "K123"); self.assertNotIn("K123", url)
         run(resolve(EP, {})); self.assertEqual(len(CALLS), 1)  # cached
 
     def test_api_errors(self):
@@ -128,6 +130,21 @@ class Flow(unittest.TestCase):
         self.assertEqual(run(resolve(MOV, {})).kind, "embed")
         hdplay4u._cache.clear(); MODE["http"] = 404  # definite "gone": no fallback
         self.assertEqual(err(MOV).code, "expired")
+
+    def test_embed_blocked_by_provider_headers(self):
+        cfg(hdplay4u_embed_movie="https://embed.example/m/{imdb}", hdplay4u_embed_check=True)
+        MODE["headers"] = {"X-Frame-Options": "SAMEORIGIN"}
+        e = err(MOV); self.assertEqual(e.code, "forbidden"); self.assertIn("embed", str(e).lower())
+        MODE["headers"] = {"Content-Security-Policy": "frame-ancestors https://app.example"}
+        self.assertEqual(run(resolve(MOV, {})).kind, "embed")
+
+    def test_meta_title_and_missing_episode(self):
+        cfg(hdplay4u_embed_episode="https://hdplay4u.tv/series/{imdb}/s-{season2}/ep-{episode2}", hdplay4u_embed_movie="https://hdplay4u.tv/m/{imdb}", hdplay4u_meta=True)
+        MODE["raw"] = b'<meta property="og:title" content="Panchayat S05E01: Ghaayal Sher \xe2\x80\x94 HDPlay4u"><meta property="og:image" content="https://image.tmdb.org/p.jpg">'
+        pb = run(resolve(EP, {}))
+        self.assertEqual((pb.kind, pb.src, pb.title, pb.thumbnail), ("embed", EP, "Panchayat S05E01: Ghaayal Sher", "https://image.tmdb.org/p.jpg"))
+        hdplay4u._cache.clear(); MODE["http"] = 404
+        self.assertEqual(err(EP).code, "expired")
 
     def test_embed_origins(self):
         cfg(hdplay4u_embed_movie="https://embed.example/m/{imdb}", hdplay4u_embed_episode="http://bad.example/{imdb}")

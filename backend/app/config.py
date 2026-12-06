@@ -70,9 +70,10 @@ class Settings:
 
     # HDPlay4u. Disabled until the operator pastes the official embed template and/or API details provided by
     # HDPlay4u under their authorization. Placeholders: {imdb} {season} {episode}. Nothing is guessed or bypassed.
-    hdplay4u_hosts: list[str] = field(default_factory=lambda: _list("HDPLAY4U_HOSTS") or ["hdplay4u.com", "www.hdplay4u.com"])
+    hdplay4u_hosts: list[str] = field(default_factory=lambda: _list("HDPLAY4U_HOSTS") or ["hdplay4u.tv", "www.hdplay4u.tv"])
     hdplay4u_embed_movie: str = _clean(os.getenv("HDPLAY4U_EMBED_MOVIE", ""))
     hdplay4u_embed_episode: str = _clean(os.getenv("HDPLAY4U_EMBED_EPISODE", ""))
+    hdplay4u_meta: bool = _bool("HDPLAY4U_META", True)  # read og:title/og:image (<=64 KB) from the pasted page; 404 = unavailable
     hdplay4u_embed_check: bool = _bool("HDPLAY4U_EMBED_CHECK", True)  # 1 KB probe: a 404/410 embed = unavailable, no credit
     hdplay4u_api_base: str = _clean(os.getenv("HDPLAY4U_API_BASE", "")).rstrip("/")
     hdplay4u_api_key: str = os.getenv("HDPLAY4U_API_KEY", "").strip()

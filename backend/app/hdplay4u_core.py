@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit
 
 IMDB_RE = re.compile(r"\btt\d{7,10}\b", re.I)
-MAX_SEASON, MAX_EPISODE = 99, 9999
+MAX_SEASON, MAX_EPISODE = 999, 9999
 
 # season/episode written in the path, most specific first
 _SE_PATTERNS = (
-    re.compile(r"/(?:s|season)[-_/ ]?(\d{1,2})[-_/ ]*(?:e|ep|episode)[-_/ ]?(\d{1,4})(?:/|$|\.)", re.I),   # /s01e02  /season-1/episode-2
-    re.compile(r"/(?:tt\d{7,10})/(\d{1,2})[-x/](\d{1,4})(?:/|$)", re.I),                                  # /tt123/1/2  /tt123/1-2  /tt123/1x2
+    re.compile(r"/(?:s|season)[-_/ ]?(\d{1,3})[-_/ ]*(?:e|ep|episode)[-_/ ]?(\d{1,4})(?:/|$|\.)", re.I),   # /s-05/ep-01  /s01e02  /season-1/episode-2
+    re.compile(r"/(?:tt\d{7,10})/(\d{1,3})[-x/](\d{1,4})(?:/|$)", re.I),                                  # /tt123/1/2  /tt123/1-2  /tt123/1x2
 )
 _Q_SEASON, _Q_EPISODE = ("season", "s"), ("episode", "ep", "e")
 
@@ -84,7 +84,9 @@ def parse_target(url: str) -> Target:
 
 def build_url(template: str, t: Target) -> str:
     """Fill {imdb} {season} {episode} in an admin-supplied template. Values are validated digits / tt-ids only."""
-    return (template.replace("{imdb}", t.imdb).replace("{season}", str(t.season if t.season is not None else ""))
+    s2 = f"{t.season:02d}" if t.season is not None else ""
+    e2 = f"{t.episode:02d}" if t.episode is not None else ""
+    return (template.replace("{imdb}", t.imdb).replace("{season2}", s2).replace("{episode2}", e2).replace("{season}", str(t.season if t.season is not None else ""))
             .replace("{episode}", str(t.episode if t.episode is not None else "")))
 
 
@@ -145,3 +147,35 @@ def parse_api(raw, prefer: str = "hls") -> dict:
         dur = 0.0
     return {"stream": stream, "kind": kind, "title": str(d.get("title") or d.get("name") or "")[:200],
             "thumbnail": _url_of(d.get("poster") or d.get("thumbnail") or d.get("image")), "duration": dur}
+
+
+def frame_blocked(headers, origin: str) -> str:
+    """Why a page refuses to be shown inside `origin` (X-Frame-Options / CSP frame-ancestors), or "" if it allows it."""
+    h = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+    xfo = h.get("x-frame-options", "").lower()
+    if "deny" in xfo or "sameorigin" in xfo:
+        return f"X-Frame-Options: {xfo.strip()}"
+    for part in h.get("content-security-policy", "").split(";"):
+        toks = part.split()
+        if toks and toks[0].lower() == "frame-ancestors":
+            srcs = [x.lower() for x in toks[1:]]
+            if not origin:
+                return ""
+            host = origin.lower().split("://", 1)[-1]
+            for x in srcs:
+                if x in ("*", "https:") or x.rstrip("/") == origin.lower():
+                    return ""
+                if x.startswith("https://*.") and host.endswith(x[len("https://*"):]):
+                    return ""
+            return "CSP frame-ancestors: " + " ".join(srcs)
+    return ""
+
+
+def parse_meta(html: str) -> dict:
+    """og:title / og:image from the head of a public page (metadata only, same as a link preview)."""
+    def og(prop):
+        m = (re.search(r'<meta[^>]+(?:property|name)=["\']%s["\'][^>]*content=["\']([^"\']*)' % re.escape(prop), html, re.I)
+             or re.search(r'<meta[^>]+content=["\']([^"\']*)["\'][^>]*(?:property|name)=["\']%s["\']' % re.escape(prop), html, re.I))
+        return m.group(1).strip() if m else ""
+    title = re.sub(r"\s*[—–|-]\s*HDPlay4u\s*$", "", og("og:title") or "", flags=re.I)
+    return {"title": title[:200], "thumbnail": _url_of(og("og:image"))}
