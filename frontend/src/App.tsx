@@ -4,9 +4,10 @@ import Logo from "./components/Logo";
 import { Sheet } from "./components/ui";
 import { api, ApiError } from "./lib/api";
 import { preloadAds, unlockWithAd } from "./lib/ads";
+import { fmtWait } from "./lib/format";
 import { prepareMega, prepareMegaItem } from "./lib/mega";
 import { tg } from "./lib/tg";
-import { DEFAULT_PREFS, type AppConfig, type Me, type Playback, type PlaylistItem, type Prefs, type VideoItem } from "./lib/types";
+import { DEFAULT_PREFS, type AdStatus, type AppConfig, type Me, type Playback, type PlaylistItem, type Prefs, type VideoItem } from "./lib/types";
 import ImageViewer from "./player/ImageViewer";
 import Player from "./player/Player";
 import Home from "./screens/Home";
@@ -45,6 +46,7 @@ export default function App() {
   const [credits, setCredits] = useState(0);
   const [gate, setGate] = useState<string | null>(null); // link waiting for an ad ("" = opened from the banner)
   const [unlocking, setUnlocking] = useState(false);
+  const [adStatus, setAdStatus] = useState<AdStatus | null>(null); // ads left today (rotation cap)
   const toastTimer = useRef(0);
   const initialUrl = useRef(new URLSearchParams(location.search).get("u") ?? "").current;
 
@@ -71,6 +73,7 @@ export default function App() {
       try {
         const [cfg, user] = await Promise.all([api.config(), api.me()]);
         setConfig(cfg); configRef.current = cfg; preloadAds(cfg.ads); setMe(user); setCredits(user.credits ?? 0); setPrefs({ ...DEFAULT_PREFS, ...user.prefs });
+        if (cfg.ads) api.adStatus().then(setAdStatus).catch(() => {});
         applyTheme(user.prefs?.theme ?? "auto");
         loadLists();
       } catch (e) {
@@ -94,6 +97,7 @@ export default function App() {
   }, [playback, viewer, playlist]);
 
   const perAd = config?.ads?.videos_per_ad ?? 0;
+  const adsUsedUp = !!config?.ads && adStatus !== null && adStatus.left <= 0; // today's ad limit is reached
 
   // Files of an opened Mega folder: no /api/resolve here, so the whole folder stays at the one credit it cost to open.
   const playVideo = useCallback(async (pl: Playback, it: PlaylistItem) => {
@@ -142,12 +146,13 @@ export default function App() {
 
   const unlock = async () => {
     const ads = configRef.current?.ads;
-    if (!ads || unlocking) return;
+    if (!ads || unlocking || adsUsedUp) return;
     tg.haptic("medium");
     setUnlocking(true);
     const r = await unlockWithAd(ads, creditsRef.current);
     setUnlocking(false);
     setCredits(r.credits);
+    if (r.status) setAdStatus(r.status);
     toast(r.message);
     if (r.ok) {
       tg.haptic("success");
@@ -208,7 +213,7 @@ export default function App() {
   return (
     <div className="app">
       <main className="scroll" key={tab}>
-        {tab === "home" && <Home me={me} config={config} credits={credits} unlocking={unlocking} onUnlock={unlock} history={history} saved={saved} initialUrl={initialUrl} busy={busy} onStream={stream} onOpen={openItem} goto={setTab} toast={toast} />}
+        {tab === "home" && <Home me={me} config={config} credits={credits} unlocking={unlocking} adStatus={adStatus} onUnlock={unlock} history={history} saved={saved} initialUrl={initialUrl} busy={busy} onStream={stream} onOpen={openItem} goto={setTab} toast={toast} />}
         {tab === "history" && <HistoryScreen items={history} onOpen={openItem} onClear={clearHistory}
           onRemove={async (v) => { setHistory((h) => (h ?? []).filter((x) => x.key !== v.key)); api.removeHistory(v.key).catch(() => {}); }} />}
         {tab === "saved" && <SavedScreen items={saved} onOpen={openItem}
@@ -243,10 +248,13 @@ export default function App() {
       )}
       {gate !== null && config?.ads && (
         <Sheet title="Unlock free videos" onClose={() => !unlocking && setGate(null)}>
-          <p className="sub" style={{ marginBottom: 4 }}>Watch one short ad and enjoy {perAd} video{perAd === 1 ? "" : "s"} for free.</p>
-          <button className="btn block" onClick={unlock} disabled={unlocking}>
-            <Lock size={17} strokeWidth={2} />{unlocking ? "Loading ad…" : `Watch 1 ad to unlock ${perAd} video${perAd === 1 ? "" : "s"}`}
+          <p className="sub" style={{ marginBottom: 4 }}>
+            {adsUsedUp ? "You've used all of today's free-video ads. Come back later for more." : `Watch one short ad and enjoy ${perAd} video${perAd === 1 ? "" : "s"} for free.`}
+          </p>
+          <button className="btn block" onClick={unlock} disabled={unlocking || adsUsedUp}>
+            <Lock size={17} strokeWidth={2} />{unlocking ? "Loading ad…" : adsUsedUp ? `Daily limit reached · next ad in ${fmtWait(adStatus?.reset_at)}` : `Watch 1 ad to unlock ${perAd} video${perAd === 1 ? "" : "s"}`}
           </button>
+          {adStatus && !adsUsedUp && <p className="sub" style={{ fontSize: 13, textAlign: "center" }}>{adStatus.left} of {adStatus.cap} ads left today</p>}
         </Sheet>
       )}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}

@@ -26,3 +26,11 @@ export function isUrl(s: string): boolean {
 export const PROVIDER_LABEL: Record<string, string> = {
   mp4: "MP4", webm: "WebM", hls: "HLS", dash: "DASH", savefiles: "SaveFiles", mega: "Mega", youtube: "YouTube", vimeo: "Vimeo", hdplay4u: "HDPlay4u",
 };
+
+/** "3h 12m" until a unix timestamp (seconds). */
+export function fmtWait(ts: number | null | undefined): string {
+  const d = Math.max(0, Math.ceil((ts ?? 0) - Date.now() / 1000));
+  const h = Math.floor(d / 3600), m = Math.ceil((d % 3600) / 60);
+  if (h >= 24) return "24h";
+  return h ? `${h}h ${m === 60 ? 59 : m}m` : `${Math.max(1, m)}m`;
+}

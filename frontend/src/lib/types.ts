@@ -77,11 +77,25 @@ export interface ProviderInfo {
   enabled: boolean;
 }
 
+export type AdNetwork = "monetag" | "tads";
+
 export interface AdsConfig {
-  zone_id: string;
+  zone_id: string;            // Monetag zone ("" when Monetag is off)
   format: "interstitial" | "pop";
   videos_per_ad: number;
   timeout_s: number;
+  networks: AdNetwork[];      // active networks, in rotation order
+  daily_cap: number;          // max ads per network per rolling 24 h (fixed on the server)
+  tads_widget_id: string;     // Tads fullscreen widget ("" when Tads is off)
+  tads_debug: boolean;
+}
+
+/** Ads this user may still watch today. */
+export interface AdStatus {
+  left: number;
+  cap: number;
+  reset_at: number | null;    // unix seconds: when the next slot opens (only when left = 0)
+  networks: Record<string, { used: number; left: number; reset_at: number | null }>;
 }
 
 export interface AppConfig {

@@ -44,18 +44,46 @@ async def public_config():
 
 class AdEventIn(BaseModel):
     event: str = Field(max_length=20)
+    network: str = Field("monetag", max_length=10)
+
+
+async def _claims(db, tg_id: int, now: float) -> dict:
+    """Granted ads of this user inside the rolling 24 h, per network: {network: [timestamps]}."""
+    rows = await db.ad_sessions.find({"tg_id": tg_id, "claimed": {"$gte": now - ads_core.WINDOW_S}, "void": {"$ne": True}},
+                                     {"network": 1, "claimed": 1}).to_list(500)
+    out: dict = {n: [] for n in ads_core.NETWORKS}
+    for r in rows:
+        out.setdefault(r.get("network") or "monetag", []).append(float(r["claimed"]))  # old sessions had no network = Monetag
+    return out
+
+
+@router.get("/ads/status", dependencies=[rate_limit("ad-status", 60)])
+async def ad_status(user: dict = Depends(current_user)):
+    """Ads this user may still watch today (the app disables the unlock button at 0)."""
+    view = ads_core.public_view(await get_settings())
+    if not view:
+        return None
+    return ads_core.status(view["networks"], await _claims(get_db(), user["tg_id"], time.time()), time.time())
 
 
 @router.post("/ads/start", dependencies=[rate_limit("ad-start", 60)])
-async def ad_start(user: dict = Depends(current_user)):
-    """Create the ymid for one ad attempt. The Mini App passes it to Monetag; Monetag's server-to-server
-    postback later returns it, which lets us confirm the view really happened (and who it belonged to)."""
-    if not ads_core.public_view(await get_settings()):
-        return {"ymid": None}
+async def ad_start(skip: str = "", user: dict = Depends(current_user)):
+    """Pick the network for the next ad (rotation: Monetag -> Tads -> Monetag ..., max 5 of each per rolling 24 h) and
+    create the ymid for this attempt. `skip` = a network that just failed to show, so the app can fall back to the other."""
+    view = ads_core.public_view(await get_settings())
+    if not view:
+        return {"ymid": None, "network": None, "limit": False}
+    db, now = get_db(), time.time()
+    claims = await _claims(db, user["tg_id"], now)
+    if ads_core.pick_network(view["networks"], claims, now) is None:  # both networks used up for today
+        return {"ymid": None, "network": None, "limit": True, **ads_core.status(view["networks"], claims, now)}
+    net = ads_core.pick_network(view["networks"], claims, now, skip=(skip,) if skip in ads_core.NETWORKS else ())
+    if net is None:  # the only network with ads left is the one that just failed
+        return {"ymid": None, "network": None, "limit": False}
     ymid = ads_core.new_ymid()
-    await get_db().ad_sessions.insert_one({"_id": ymid, "tg_id": user["tg_id"], "ts": time.time(),
-                                           "created_at": datetime.now(timezone.utc)})
-    return {"ymid": ymid}
+    await db.ad_sessions.insert_one({"_id": ymid, "tg_id": user["tg_id"], "ts": now, "network": net,
+                                     "created_at": datetime.now(timezone.utc)})
+    return {"ymid": ymid, "network": net, "limit": False}
 
 
 class AdClaimIn(BaseModel):
@@ -64,31 +92,48 @@ class AdClaimIn(BaseModel):
 
 @router.post("/ads/claim", dependencies=[rate_limit("ad-claim", 60)])
 async def ad_claim(b: AdClaimIn, user: dict = Depends(current_user)):
-    """Turn one finished ad into `videos_per_ad` free videos. One ymid can be claimed once, only by its owner."""
+    """Turn one finished ad into `videos_per_ad` free videos. One ymid can be claimed once, only by its owner,
+    and only while the user is under the daily cap of that ad's network."""
     s = await get_settings()
     view = ads_core.public_view(s)
     if not view:
         return {"status": "off", "credits": user.get("credits", 0)}
-    db = get_db()
+    db, now = get_db(), time.time()
     sess = await db.ad_sessions.find_one({"_id": b.ymid})
-    verdict = ads_core.claim_decision(sess, user["tg_id"], ads_core.current(s)["strict"], time.time())
+    net = (sess or {}).get("network") or "monetag"
+    if sess and net not in view["networks"]:
+        return {"status": "off", "credits": user.get("credits", 0)}
+    verdict = ads_core.claim_decision(sess, user["tg_id"], ads_core.strict_for(ads_core.current(s), net), now)
     if verdict != "grant":
         return {"status": verdict, "credits": user.get("credits", 0)}
+
+    def limit(claims: dict) -> dict:
+        return {"status": "limit", "credits": user.get("credits", 0), "ads": ads_core.status(view["networks"], claims, time.time())}
+
+    claims = await _claims(db, user["tg_id"], now)
+    if ads_core.usage(claims, now)[net]["left"] <= 0:
+        return limit(claims)
     won = await db.ad_sessions.update_one({"_id": b.ymid, "tg_id": user["tg_id"], "claimed": {"$exists": False}},
-                                          {"$set": {"claimed": time.time()}})
+                                          {"$set": {"claimed": now}})
     if not won.modified_count:
         return {"status": "claimed", "credits": user.get("credits", 0)}
+    claims = await _claims(db, user["tg_id"], now)  # re-check: parallel claims must never get past the cap
+    if len(claims.get(net, [])) > ads_core.NETWORK_DAILY_CAP:
+        await db.ad_sessions.update_one({"_id": b.ymid}, {"$set": {"void": True}})
+        return limit(await _claims(db, user["tg_id"], now))
     doc = await db.users.find_one_and_update({"tg_id": user["tg_id"]}, {"$inc": {"credits": view["videos_per_ad"]}},
                                              return_document=True)
-    return {"status": "granted", "credits": doc.get("credits", 0), "videos": view["videos_per_ad"]}
+    return {"status": "granted", "credits": doc.get("credits", 0), "videos": view["videos_per_ad"], "network": net,
+            "ads": ads_core.status(view["networks"], claims, now)}
 
 
 @router.post("/ads/event", dependencies=[rate_limit("ad-event", 60)])
 async def ad_event(b: AdEventIn, user: dict = Depends(current_user)):
-    """Counts ad outcomes per day for the admin panel (no personal data stored)."""
-    if b.event not in ads_core.EVENTS:
+    """Counts ad outcomes per day for the admin panel (no personal data stored). Monetag keeps the original keys."""
+    if b.event not in ads_core.EVENTS or b.network not in ads_core.NETWORKS:
         raise HTTPException(422, "Unknown event")
-    await get_db().ad_stats.update_one({"_id": ads_core.day_key()}, {"$inc": {b.event: 1}}, upsert=True)
+    key = b.event if b.network == "monetag" else f"{b.network}_{b.event}"
+    await get_db().ad_stats.update_one({"_id": ads_core.day_key()}, {"$inc": {key: 1}}, upsert=True)
     return {"ok": True}
 
 

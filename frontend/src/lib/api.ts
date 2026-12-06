@@ -1,5 +1,5 @@
 import { tg } from "./tg";
-import type { AppConfig, Me, Playback, Prefs, VideoItem } from "./types";
+import type { AdNetwork, AdStatus, AppConfig, Me, Playback, Prefs, VideoItem } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code = "") {
@@ -48,9 +48,10 @@ export const api = {
   save: (v: { url: string; title: string; thumbnail: string; provider: string; duration: number }) => authed<{ key: string }>("POST", "/api/saved", v),
   unsave: (key: string) => authed("DELETE", `/api/saved/${key}`),
   failure: (v: { url: string; provider: string; error: string }) => authed("POST", "/api/report/failure", v),
-  adStart: () => authed<{ ymid: string | null }>("POST", "/api/ads/start"),
-  adClaim: (ymid: string) => authed<{ status: string; credits: number; videos?: number }>("POST", "/api/ads/claim", { ymid }),
-  adEvent: (event: "requested" | "completed" | "failed" | "skipped") => authed("POST", "/api/ads/event", { event }),
+  adStart: (skip = "") => authed<{ ymid: string | null; network: AdNetwork | null; limit: boolean } & Partial<AdStatus>>("POST", `/api/ads/start${skip ? `?skip=${skip}` : ""}`),
+  adStatus: () => authed<AdStatus | null>("GET", "/api/ads/status"),
+  adClaim: (ymid: string) => authed<{ status: string; credits: number; videos?: number; ads?: AdStatus }>("POST", "/api/ads/claim", { ymid }),
+  adEvent: (event: "requested" | "completed" | "failed" | "skipped", network: AdNetwork) => authed("POST", "/api/ads/event", { event, network }),
   reportContent: (v: { url: string; title: string; reason: string; note: string }) => authed("POST", "/api/report/content", v),
 };
 

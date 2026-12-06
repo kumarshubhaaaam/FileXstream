@@ -101,7 +101,7 @@ Paste a `https://mega.nz/folder/<id>#<key>` link (also `mega.io`, legacy `#F!id!
 - Thumbnails are fetched lazily (only rows on screen, 4 at a time) and decrypted in the browser; files without a Mega thumbnail show a placeholder.
 - Reopening a folder from History costs one credit again (it is a new folder open) and jumps straight to that file.
 
-## 2b. Monetag ads + postback
+## 2b. Ads: Monetag + Tads.me (rotation, 5 + 5 per 24 h)
 
 1. `/admin` → **Ads**: enter the **main zone ID** of your Telegram Mini App (Rewarded Interstitial), pick the format, turn ads on.
 2. In the same page, under **Monetag postback**, press **Copy URL** and paste it in Monetag → your Mini App → **Postbacks**. `PUBLIC_URL` must be set, since the URL is built from it.
@@ -110,6 +110,22 @@ Paste a `https://mega.nz/folder/<id>#<key>` link (also `mega.io`, legacy `#F!id!
 5. The URL contains a secret key. If it leaks, press **New secret** and paste the new URL in Monetag. Unknown `ymid`s and a `telegram_id` that doesn't match the user who started the ad are ignored and counted separately.
 
 Ads are opt-in: the user taps **Watch 1 ad to unlock N videos**; the number N is set in Admin → Ads. After the ad the server adds N free videos to that user (`credits`), and every video played uses one. If the ad fails nothing is unlocked. With **Unlock only after Monetag confirms** on, videos are granted only once the postback reports a paid view.
+
+### Rotation and the daily limit (fixed)
+
+- Ads rotate automatically: **Monetag → Tads → Monetag → Tads …** The *server* picks the network (`POST /api/ads/start`), the app only shows what it is told to.
+- One user can watch at most **5 Monetag + 5 Tads ads in any rolling 24 hours** (10 in total). The number is a constant (`NETWORK_DAILY_CAP` in `backend/app/ads_core.py`), not an admin setting. Only ads that were really granted count, so a failed ad does not use up a slot.
+- The cap is enforced on the server twice: when an ad is started and again when it is claimed (parallel claims are re-checked and voided if they would pass the cap). When both networks are used up the unlock button is disabled and shows when the next ad opens (e.g. "Daily ad limit reached · next ad in 3h 12m").
+- If the picked network has no ad to show (fails within ~6 s), the app automatically tries the other network once. If only one network is switched on, only that one is used (max 5 per 24 h).
+
+### Tads.me setup
+
+1. Sign up at tads.me → **Publisher → Sites**: add your Mini App's domain (the `PUBLIC_URL` host). Ads do not show on a domain that is not linked to the widget.
+2. **Publisher → Widgets**: create a **Fullscreen** widget. In *Webhook URL* paste the URL from `/admin` → **Ads → Tads webhook → Copy URL**.
+3. `/admin` → **Ads**: turn **Tads on**, enter the **widget ID** (#ID column), keep *Unlock only after Tads' webhook confirms the view* on, save. Use *Test mode (debug)* first (no real ads), then switch it off.
+4. How it works: the app loads `https://w.tads.me/widget.js`, calls `window.tads.init({ widgetId, type: "fullscreen", onShowReward, onAdsNotFound })` and `showAd()` when the user taps the unlock button. Tads then calls `/api/ads/tads-postback` (GET or POST) with `{ telegram_id, widget_id }` when the ad was viewed. Tads sends no signature or ymid, so the secret `key` in the URL authenticates it and the server matches the view to that user's newest open Tads attempt (last 10 min). In strict mode free videos are granted only for a matched attempt, so a faked `onShowReward` in the browser unlocks nothing. Each webhook confirms one attempt.
+5. If the webhook is not set up yet, switch the confirmation off: Tads then works client-attested (the browser callback is trusted) and is easier to abuse.
+6. The **Results** panel shows Tads in-app counts and webhook counts (views / matched / unmatched) next to Monetag's.
 
 ## 3. Run
 

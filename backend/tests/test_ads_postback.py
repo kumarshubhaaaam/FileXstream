@@ -45,6 +45,7 @@ except ImportError:  # offline: minimal stand-in so the handler can be called di
     class _Router:
         def __init__(self, *a, **k): pass
         def get(self, *a, **k): return lambda f: f
+        def post(self, *a, **k): return lambda f: f
     sys.modules["fastapi"] = types.SimpleNamespace(APIRouter=_Router, HTTPException=_HTTPException, Request=object)
 
 from fastapi import HTTPException  # noqa: E402

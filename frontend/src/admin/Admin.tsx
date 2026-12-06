@@ -166,25 +166,40 @@ function AdsView() {
     catch (e) { setNote({ ok: false, text: (e as Error).message }); }
     finally { setBusy(false); reload(); }
   };
-  const w = data.stats.week, t = data.stats.today;
+  const w = data.stats.week, t = data.stats.today, cap = data.cap ?? 5;
   const pb = data.postback as { url: string; needs_public_url: boolean };
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(pb.url); setNote({ ok: true, text: "Postback URL copied. Paste it in Monetag → Postbacks." }); }
+  const tp = data.tads_postback as { url: string; needs_public_url: boolean };
+  const copy = async (url: string, where: string) => {
+    try { await navigator.clipboard.writeText(url); setNote({ ok: true, text: `URL copied. Paste it in ${where}.` }); }
     catch { setNote({ ok: false, text: "Copy failed. Long-press the field and copy it manually." }); }
   };
-  const rotate = async () => {
-    if (!confirm("Create a new secret? The old postback URL stops working until you paste the new one into Monetag.")) return;
+  const rotate = async (path: string, where: string) => {
+    if (!confirm("Create a new secret? The old URL stops working until you paste the new one.")) return;
     setBusy(true);
-    try { await adminApi.call("POST", "/ads/postback-key"); setNote({ ok: true, text: "New URL created. Paste it in Monetag now." }); }
+    try { await adminApi.call("POST", path); setNote({ ok: true, text: `New URL created. Paste it in ${where} now.` }); }
     catch (e) { setNote({ ok: false, text: (e as Error).message }); }
     finally { setBusy(false); reload(); }
   };
+  const Switch = ({ label, k, saveNow }: { label: string; k: string; saveNow?: boolean }) => (
+    <div className="cell" style={saveNow ? undefined : { padding: 0 }}><span className="k">{label}</span>
+      <button className="switch" role="switch" aria-checked={!!f[k]} aria-label={label} disabled={busy} onClick={() => (saveNow ? save({ [k]: !f[k] }) : set(k, !f[k]))} /></div>
+  );
   return (
     <>
       {note && <p className={note.ok ? "sub" : "err"}>{note.text}</p>}
+      <div className="panel"><h2>Ads (master switch)</h2>
+        <Switch label="Ads enabled" k="enabled" saveNow />
+        <div className="pad form">
+          <label className="hint">Free videos unlocked by one ad (button says "Watch 1 ad to unlock N videos")</label>
+          <input className="in" type="number" min={1} max={50} value={f.videos_per_ad} onChange={(e) => set("videos_per_ad", e.target.value)} />
+          <label className="hint">Give up if the ad takes longer than (seconds). Nothing is unlocked if the ad fails.</label>
+          <input className="in" type="number" min={10} max={120} value={f.timeout_s} onChange={(e) => set("timeout_s", e.target.value)} />
+          <p className="hint">Rotation is automatic: Monetag → Tads → Monetag → … Each user can watch at most <b>{cap} Monetag + {cap} Tads ads in any 24 hours</b> ({cap * 2} in total). This limit is fixed on the server. If one network has no ad, the other is tried; when both are used up the unlock button shows when the next ad opens. If only one network is on, only that one is used (max {cap} per 24 h).</p>
+          <div style={{ display: "flex", gap: 8 }}><button className="btn sm" disabled={busy} onClick={() => save()}>Save settings</button></div>
+        </div>
+      </div>
       <div className="panel"><h2>Monetag Telegram Mini App ads</h2>
-        <div className="cell"><span className="k">Ads enabled</span>
-          <button className="switch" role="switch" aria-checked={!!f.enabled} aria-label="Toggle ads" disabled={busy} onClick={() => save({ enabled: !f.enabled })} /></div>
+        <Switch label="Monetag on" k="monetag_enabled" saveNow />
         <div className="pad form">
           <label className="hint">Zone ID (Monetag dashboard → your Telegram Mini App → Rewarded Interstitial zone)</label>
           <input className="in" inputMode="numeric" placeholder="e.g. 1234567" value={f.zone_id} onChange={(e) => set("zone_id", e.target.value.trim())} maxLength={12} />
@@ -193,12 +208,7 @@ function AdsView() {
             <option value="interstitial">Rewarded Interstitial (in-app, recommended)</option>
             <option value="pop">Rewarded Popup (opens advertiser page)</option>
           </select>
-          <label className="hint">Free videos unlocked by one ad (button says "Watch 1 ad to unlock N videos")</label>
-          <input className="in" type="number" min={1} max={50} value={f.videos_per_ad} onChange={(e) => set("videos_per_ad", e.target.value)} />
-          <label className="hint">Give up if the ad takes longer than (seconds). Nothing is unlocked if the ad fails.</label>
-          <input className="in" type="number" min={10} max={120} value={f.timeout_s} onChange={(e) => set("timeout_s", e.target.value)} />
-          <div className="cell" style={{ padding: 0 }}><span className="k">Unlock only after Monetag confirms a paid view (needs the postback below)</span>
-            <button className="switch" role="switch" aria-checked={!!f.strict} aria-label="Require Monetag confirmation" disabled={busy} onClick={() => set("strict", !f.strict)} /></div>
+          <Switch label="Unlock only after Monetag confirms a paid view (needs the postback below)" k="strict" />
           <div style={{ display: "flex", gap: 8 }}><button className="btn sm" disabled={busy} onClick={() => save()}>Save settings</button></div>
         </div>
       </div>
@@ -210,24 +220,54 @@ function AdsView() {
               <label className="hint">Paste this in Monetag → your Mini App → Postbacks (Rewarded Interstitial zone). It keeps the secret, so don't share it.</label>
               <input className="in mono" readOnly value={pb.url} onFocus={(e) => e.currentTarget.select()} />
               <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn sm" disabled={busy} onClick={copy}>Copy URL</button>
-                <button className="btn danger sm" disabled={busy} onClick={rotate}>New secret</button>
+                <button className="btn sm" disabled={busy} onClick={() => copy(pb.url, "Monetag → Postbacks")}>Copy URL</button>
+                <button className="btn danger sm" disabled={busy} onClick={() => rotate("/ads/postback-key", "Monetag")}>New secret</button>
               </div>
             </>}
           <p className="hint">Monetag calls this URL from its server after every ad. It gives you verified views, paid (valued) views and estimated earnings below, and these can't be faked from the app.</p>
         </div>
       </div>
+      <div className="panel"><h2>Tads.me ads (fullscreen, rewarded)</h2>
+        <Switch label="Tads on" k="tads_enabled" saveNow />
+        <div className="pad form">
+          <label className="hint">Widget ID (tads.me → Publisher → Widgets → #ID). Create a <b>Fullscreen</b> widget and link it to this Mini App's domain.</label>
+          <input className="in" inputMode="numeric" placeholder="e.g. 123456" value={f.tads_widget_id} onChange={(e) => set("tads_widget_id", e.target.value.trim())} maxLength={12} />
+          <Switch label="Unlock only after Tads' webhook confirms the view (recommended, needs the webhook below)" k="tads_strict" />
+          <Switch label="Test mode (debug): no real ads, no earnings. Turn off for production" k="tads_debug" />
+          <div style={{ display: "flex", gap: 8 }}><button className="btn sm" disabled={busy} onClick={() => save()}>Save settings</button></div>
+        </div>
+      </div>
+      <div className="panel"><h2>Tads webhook</h2>
+        <div className="pad form">
+          {tp.needs_public_url
+            ? <p className="err">Set PUBLIC_URL in your server environment first, then reload this page.</p>
+            : <>
+              <label className="hint">Paste this as the <b>Webhook URL</b> when you create / edit your Tads widget. It keeps the secret, so don't share it.</label>
+              <input className="in mono" readOnly value={tp.url} onFocus={(e) => e.currentTarget.select()} />
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn sm" disabled={busy} onClick={() => copy(tp.url, "your Tads widget → Webhook URL")}>Copy URL</button>
+                <button className="btn danger sm" disabled={busy} onClick={() => rotate("/ads/tads-key", "your Tads widget")}>New secret</button>
+              </div>
+            </>}
+          <p className="hint">Tads sends the user's Telegram ID and the widget ID to this URL when a fullscreen ad was viewed. The server ties it to that user's open Tads attempt, so with the switch above on, a faked "ad watched" from the browser unlocks nothing. Tads sends no signature, so the secret in the URL is the protection.</p>
+          {f.tads_enabled && f.tads_strict && !w.tads_wh_views && w.tads_completed > 0 && <p className="err">Tads ads are being watched but no webhook arrived. Users will not get free videos until the Webhook URL is set in your Tads widget (or turn the confirmation switch off).</p>}
+        </div>
+      </div>
       <div className="panel"><h2>Results</h2>
         {[["Today", t], ["Last 7 days", w]].map(([label, x]: any) => (
           <div key={label}>
-            <div className="cell"><span className="k">{label} · in app</span>
+            <div className="cell"><span className="k">{label} · Monetag in app</span>
               <span className="mono">{x.requested} requested · {x.completed} watched · {x.failed} failed · {x.skipped} skipped{x.completion_rate !== null ? ` · ${x.completion_rate}% completed` : ""}</span></div>
             <div className="cell"><span className="k">{label} · Monetag confirmed</span>
               <span className="mono">{x.pb_impressions} views · {x.pb_valued} paid · {x.pb_not_valued} unpaid · {x.pb_clicks} clicks{x.valued_rate !== null ? ` · ${x.valued_rate}% paid` : ""} · ≈${Number(x.pb_revenue).toFixed(4)}</span></div>
+            <div className="cell"><span className="k">{label} · Tads in app</span>
+              <span className="mono">{x.tads_requested} requested · {x.tads_completed} watched · {x.tads_failed} failed · {x.tads_skipped} skipped{x.tads_completion_rate !== null ? ` · ${x.tads_completion_rate}% completed` : ""}</span></div>
+            <div className="cell"><span className="k">{label} · Tads webhook</span>
+              <span className="mono">{x.tads_wh_views} views · {x.tads_wh_matched} matched · {x.tads_wh_unmatched} unmatched</span></div>
           </div>))}
-        {(w.pb_unmatched > 0 || w.pb_mismatch > 0) && <div className="pad"><p className="hint">{w.pb_unmatched} postbacks had an unknown ymid and {w.pb_mismatch} belonged to a different user. They were ignored.</p></div>}
-        {!w.pb_impressions && w.completed > 0 && <div className="pad"><p className="err">Ads are being watched but Monetag has not confirmed any. Check that the postback URL above is pasted in Monetag.</p></div>}
-        <div className="pad"><p className="hint">Earnings shown are Monetag's estimate; your Monetag dashboard is the final number. Users must tap the unlock button to see an ad; ads never start by themselves.</p></div>
+        {(w.pb_unmatched > 0 || w.pb_mismatch > 0) && <div className="pad"><p className="hint">{w.pb_unmatched} Monetag postbacks had an unknown ymid and {w.pb_mismatch} belonged to a different user. They were ignored.</p></div>}
+        {!w.pb_impressions && w.completed > 0 && <div className="pad"><p className="err">Monetag ads are being watched but Monetag has not confirmed any. Check that the postback URL above is pasted in Monetag.</p></div>}
+        <div className="pad"><p className="hint">Earnings shown are Monetag's estimate; your Monetag and Tads dashboards are the final numbers. Users must tap the unlock button to see an ad; ads never start by themselves.</p></div>
       </div>
     </>
   );
@@ -319,7 +359,7 @@ export default function Admin() {
   const [authed, setAuthed] = useState(adminApi.hasToken);
   const [view, setView] = useState<View>("overview");
   if (!authed) return <Login onDone={() => setAuthed(true)} />;
-  const titles: Record<View, string> = { overview: "Overview", users: "Users", providers: "Providers & maintenance", savefiles: "SaveFiles", ads: "Ads (Monetag)", announcements: "Announcements", moderation: "Moderation", health: "Server health" };
+  const titles: Record<View, string> = { overview: "Overview", users: "Users", providers: "Providers & maintenance", savefiles: "SaveFiles", ads: "Ads (Monetag + Tads)", announcements: "Announcements", moderation: "Moderation", health: "Server health" };
   return (
     <div className="adm">
       <aside className="adm-side">

@@ -70,6 +70,88 @@ class T(unittest.TestCase):
             self.assertIn(f"{m}={{{m}}}", u)
         y = a.new_ymid(); self.assertTrue(a.valid_ymid(y)); self.assertNotEqual(y, a.new_ymid())
 
+    # ---------------------------------------------------------------- Tads + rotation + 24 h cap
+    def test_normalize_tads(self):
+        c = a.normalize({"enabled": True, "tads_enabled": True, "tads_widget_id": " 4321 ", "tads_strict": 1})
+        self.assertEqual((c["tads_widget_id"], c["tads_enabled"], c["tads_strict"], c["zone_id"]), ("4321", True, True, ""))
+        for bad in ({"tads_enabled": True}, {"tads_enabled": True, "tads_widget_id": "abc"},
+                    {"enabled": True, "monetag_enabled": True, "zone_id": ""},                      # nothing configured
+                    {"enabled": True, "zone_id": "1234567", "monetag_enabled": False}):               # only network is switched off
+            with self.assertRaises(a.AdsError, msg=str(bad)):
+                a.normalize(bad)
+
+    def test_active_networks_and_public_view(self):
+        doc = lambda **k: {"ads": a.normalize({"enabled": True, **k})}
+        self.assertEqual(a.public_view(doc(zone_id="1234567"))["networks"], ["monetag"])
+        self.assertEqual(a.public_view(doc(tads_enabled=True, tads_widget_id="77"))["networks"], ["tads"])
+        v = a.public_view(doc(zone_id="1234567", tads_enabled=True, tads_widget_id="77"))
+        self.assertEqual((v["networks"], v["tads_widget_id"], v["daily_cap"]), (["monetag", "tads"], "77", 5))
+        self.assertNotIn("tads_strict", v)
+        # Tads on but master switch off -> nothing is served
+        self.assertIsNone(a.public_view({"ads": a.normalize({"enabled": False, "tads_enabled": True, "tads_widget_id": "77"})}))
+
+    def test_rotation_alternates(self):
+        now = 1_000_000.0
+        act = ["monetag", "tads"]
+        claims = {"monetag": [], "tads": []}
+        order = []
+        for i in range(10):
+            n = a.pick_network(act, claims, now + i)
+            order.append(n)
+            claims[n].append(now + i)
+        self.assertEqual(order, ["monetag", "tads"] * 5)                      # strict alternation, 5 + 5
+        self.assertIsNone(a.pick_network(act, claims, now + 11))              # then nothing until the window moves
+
+    def test_cap_is_five_per_network_per_24h(self):
+        now = 2_000_000.0
+        act = ["monetag", "tads"]
+        claims = {"monetag": [now - 100 * i for i in range(5)], "tads": [now - 50]}
+        u = a.usage(claims, now)
+        self.assertEqual((u["monetag"]["used"], u["monetag"]["left"], u["tads"]["left"]), (5, 0, 4))
+        self.assertEqual(a.pick_network(act, claims, now), "tads")           # monetag is full -> tads even if monetag is next
+        self.assertEqual(a.pick_network(act, {**claims, "tads": [now - 10] * 5}, now), None)
+        # the slot frees exactly 24 h after the oldest of the five
+        self.assertEqual(u["monetag"]["reset_at"], now - 400 + a.WINDOW_S)
+        later = now - 400 + a.WINDOW_S + 1
+        self.assertEqual(a.usage(claims, later)["monetag"]["left"], 1)       # one Monetag slot is back
+        self.assertEqual(a.pick_network(["monetag"], claims, later), "monetag")
+
+    def test_old_ads_leave_the_window(self):
+        now = 3_000_000.0
+        old = {"monetag": [now - a.WINDOW_S - 1] * 9, "tads": [now - a.WINDOW_S]}   # all older than 24 h
+        self.assertEqual(a.usage(old, now)["monetag"]["used"], 0)
+        self.assertEqual(a.usage(old, now)["tads"]["used"], 0)
+        self.assertIsNone(a.last_network(old, now))
+        self.assertEqual(a.pick_network(["monetag", "tads"], old, now), "monetag")
+
+    def test_skip_falls_back_and_single_network(self):
+        now = 4_000_000.0
+        self.assertEqual(a.pick_network(["monetag", "tads"], {}, now, skip=("monetag",)), "tads")
+        self.assertIsNone(a.pick_network(["monetag"], {}, now, skip=("monetag",)))
+        self.assertEqual(a.pick_network(["tads"], {"monetag": [now - 1] * 3}, now), "tads")   # inactive network is ignored
+
+    def test_status(self):
+        now = 5_000_000.0
+        st = a.status(["monetag", "tads"], {"monetag": [now - 10] * 5, "tads": [now - 20] * 5}, now)
+        self.assertEqual((st["left"], st["cap"]), (0, 10))
+        self.assertEqual(st["reset_at"], now - 20 + a.WINDOW_S)               # soonest slot to open
+        st = a.status(["monetag", "tads"], {"monetag": [now - 10] * 5}, now)
+        self.assertEqual((st["left"], st["reset_at"]), (5, None))
+        self.assertEqual(a.status(["tads"], {}, now)["cap"], 5)
+
+    def test_strict_for_and_parse_tads(self):
+        cfg = a.current({"ads": {"strict": True, "tads_strict": False}})
+        self.assertTrue(a.strict_for(cfg, "monetag")); self.assertFalse(a.strict_for(cfg, "tads"))
+        p = a.parse_tads({"telegram_id": 42, "widget_id": "123"})
+        self.assertEqual((p["telegram_id"], p["widget_id"]), (42, "123"))
+        self.assertIsNone(a.parse_tads({"telegram_id": "{telegram_id}"})["telegram_id"])
+        self.assertTrue(a.tads_postback_url("https://x.io/", "K").endswith("/api/ads/tads-postback?key=K"))
+
+    def test_summarize_tads(self):
+        s = a.summarize([{"tads_completed": 3, "tads_failed": 1, "tads_wh_views": 4, "tads_wh_matched": 3, "tads_wh_unmatched": 1}])
+        self.assertEqual((s["tads_completion_rate"], s["tads_wh_matched"], s["tads_wh_unmatched"]), (75.0, 3, 1))
+        self.assertIsNone(a.summarize([])["tads_completion_rate"])
+
 
 if __name__ == "__main__":
     unittest.main()
