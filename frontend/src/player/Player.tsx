@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   Bookmark, Captions, ChevronDown, Flag, Gauge, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw,
-  RotateCw, Settings2, Volume2, VolumeX,
+  RotateCw, Ratio, Settings2, Volume2, VolumeX,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Sheet } from "../components/ui";
@@ -22,7 +22,9 @@ interface Props {
 
 interface Level { index: number; label: string }
 interface Track { id: number; label: string }
-type SheetKind = "quality" | "speed" | "subs" | "report" | null;
+type SheetKind = "quality" | "speed" | "subs" | "report" | "view" | null;
+type Fit = "contain" | "cover" | "fill";
+const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const REASONS: [string, string][] = [["illegal", "Illegal content"], ["adult", "Adult / not age-appropriate"], ["copyright", "Copyright"], ["harmful", "Harmful or abusive"], ["other", "Something else"]];
@@ -57,6 +59,14 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [fx, setFx] = useState<{ side: "l" | "r"; n: number } | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
+  const [fit, setFit] = useState<Fit>("contain");
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [ar, setAr] = useState(16 / 9);
+  const [res, setRes] = useState("");
+  const stageRef = useRef<HTMLDivElement>(null);
+  const ptrs = useRef(new Map<number, { x: number; y: number }>());
+  const gest = useRef({ d: 0, z: 1, moved: false, px: 0, py: 0 });
 
   const isEmbed = pb.kind === "embed";
   const canPip = typeof document !== "undefined" && (document as any).pictureInPictureEnabled && !isEmbed;
@@ -176,6 +186,8 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
       on("canplay", () => setBuffering(false)),
       on("seeking", () => setBuffering(true)),
       on("seeked", () => setBuffering(false)),
+      on("loadedmetadata", () => { if (v.videoWidth && v.videoHeight) { setAr(v.videoWidth / v.videoHeight); setRes(`${v.videoWidth}×${v.videoHeight}`); } }),
+      on("resize", () => { if (v.videoWidth && v.videoHeight) { setAr(v.videoWidth / v.videoHeight); setRes(`${v.videoWidth}×${v.videoHeight}`); } }),
       on("durationchange", () => isFinite(v.duration) && setDur(v.duration)),
       on("volumechange", () => { setVolume(v.volume); setMuted(v.muted); }),
       on("ratechange", () => setSpeed(v.playbackRate)),
@@ -283,6 +295,40 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
     window.clearTimeout(t.timer);
     t.timer = window.setTimeout(() => { setShow((s) => { if (!s) { poke(); return true; } window.clearTimeout(hideTimer.current); return false; }); }, 320);
   };
+  const clampPan = (x: number, y: number, z: number) => {
+    const r = stageRef.current?.getBoundingClientRect();
+    const mx = r ? ((z - 1) * r.width) / 2 : 0, my = r ? ((z - 1) * r.height) / 2 : 0;
+    return { x: clamp(x, -mx, mx), y: clamp(y, -my, my) };
+  };
+  const resetView = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
+  const dist = () => { const [a, b] = [...ptrs.current.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
+    const g = gest.current;
+    if (ptrs.current.size === 2) { g.d = dist(); g.z = zoom; g.moved = true; }
+    else { g.moved = false; g.px = e.clientX; g.py = e.clientY; }
+  };
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!ptrs.current.has(e.pointerId)) return;
+    ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gest.current;
+    if (ptrs.current.size === 2) {
+      const z = clamp((g.z * dist()) / (g.d || 1), 1, 5);
+      setZoom(z); setPan((p) => (z === 1 ? { x: 0, y: 0 } : clampPan(p.x, p.y, z)));
+    } else if (zoom > 1) {
+      const dx = e.clientX - g.px, dy = e.clientY - g.py;
+      if (Math.abs(dx) + Math.abs(dy) > 2) g.moved = true;
+      g.px = e.clientX; g.py = e.clientY;
+      setPan((p) => clampPan(p.x + dx, p.y + dy, zoom));
+    }
+  };
+  const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    ptrs.current.delete(e.pointerId);
+    const g = gest.current;
+    if (g.moved) { if (ptrs.current.size === 0) g.moved = false; return; }
+    onTap(e);
+  };
   useEffect(() => { if (!fx) return; const id = window.setTimeout(() => setFx(null), 560); return () => window.clearTimeout(id); }, [fx]);
 
   // -------- seek bar
@@ -326,18 +372,21 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
   }
 
   return (
-    <div className={`player${fs ? " fs" : ""}`} ref={root}>
-      <div className="stage">
-        <video ref={vid} playsInline {...{ "webkit-playsinline": "true" }} preload="metadata" poster={pb.thumbnail || undefined} crossOrigin={undefined} disablePictureInPicture={!canPip} />
-        <div className="tap-zone" onPointerUp={onTap} />
+    <div className={`player${fs ? " fs" : ""}`} ref={root} style={{ ["--ar" as string]: clamp(ar, 0.75, 2.4) }}>
+      <div className="stage" ref={stageRef}>
+        <video ref={vid} playsInline {...{ "webkit-playsinline": "true" }} preload="metadata" poster={pb.thumbnail || undefined} crossOrigin={undefined} disablePictureInPicture={!canPip}
+          style={{ ["--fit" as string]: fit, ["--zoom" as string]: zoom, ["--tx" as string]: `${pan.x}px`, ["--ty" as string]: `${pan.y}px` }} />
+        <div className="tap-zone" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={(e) => { ptrs.current.delete(e.pointerId); }} />
+        {zoom > 1.02 && <button className="zoom-pill" onClick={resetView}>{zoom.toFixed(1)}× · Reset</button>}
         {buffering && !error && <div className="spinner" aria-label="Buffering" />}
         {fx && <div key={fx.n} className={`p-center-fx ${fx.side}`}>{fx.side === "l" ? "−10s" : "+10s"}</div>}
 
         <div className={`p-layer${show && !error ? "" : " hide"}`}>
           <div className="p-top">
             <button className="p-btn" onClick={onClose} aria-label="Close player"><ChevronDown size={26} strokeWidth={1.75} /></button>
-            <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}</div></div>
+            <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{res ? ` · ${res}` : ""}</div></div>
             {tracks.length > 0 && <button className={`p-btn${track >= 0 ? " on" : ""}`} onClick={() => setSheet("subs")} aria-label="Subtitles"><Captions size={22} strokeWidth={1.75} /></button>}
+            <button className={`p-btn${fit !== "contain" || zoom > 1 ? " on" : ""}`} onClick={() => setSheet("view")} aria-label="Aspect ratio and zoom"><Ratio size={22} strokeWidth={1.75} /></button>
             <button className="p-btn" onClick={() => setSheet("speed")} aria-label="Playback speed"><Gauge size={22} strokeWidth={1.75} /></button>
             <button className="p-btn" onClick={() => setSheet("quality")} aria-label="Quality"><Settings2 size={22} strokeWidth={1.75} /></button>
           </div>
@@ -391,6 +440,13 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
           <button className="opt" onClick={() => pickLevel(-1)}>Auto{level < 0 && <span>✓</span>}</button>
           {levels.map((l) => <button key={l.index} className="opt" onClick={() => pickLevel(l.index)}>{l.label}{level === l.index && <span>✓</span>}</button>)}
           {!levels.length && <p className="meta" style={{ padding: "10px 4px" }}>This source offers a single quality.</p>}
+        </Sheet>
+      )}
+      {sheet === "view" && (
+        <Sheet title="Picture" onClose={() => setSheet(null)}>
+          {([["contain", "Fit", "Whole video, nothing cropped"], ["cover", "Fill", "Fills the screen, edges may be cropped"], ["fill", "Stretch", "Stretches to the screen"]] as [Fit, string, string][]).map(([k, l, h]) => (
+            <button key={k} className="opt" onClick={() => { tg.haptic("select"); setFit(k); resetView(); setSheet(null); }}><span>{l}<span className="meta" style={{ display: "block" }}>{h}</span></span>{fit === k && <span>✓</span>}</button>))}
+          <button className="opt" onClick={() => { resetView(); setSheet(null); }}><span>Reset zoom<span className="meta" style={{ display: "block" }}>Pinch on the video to zoom, drag to move</span></span>{zoom > 1 && <span>{zoom.toFixed(1)}×</span>}</button>
         </Sheet>
       )}
       {sheet === "speed" && (

@@ -253,3 +253,14 @@ select.sel { background: var(--surface-2); border: 0; border-radius: var(--r-s);
 
 /* ---------- logo (shown whole, never cropped or recoloured) */
 .logo { display: block; flex: none; object-fit: contain; border-radius: 22%; border: 1px solid var(--line); background: #000; }
+
+/* ---------- player: never crop, fit by default */
+.stage { display: block; }
+.stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: var(--fit, contain); background: #000;
+  transform: translate(var(--tx, 0px), var(--ty, 0px)) scale(var(--zoom, 1)); transform-origin: center; will-change: transform; }
+.stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tap-zone { touch-action: none; }
+.zoom-pill { position: absolute; z-index: 4; top: calc(var(--sat) + 70px); left: 50%; transform: translateX(-50%); background: rgba(12,12,14,.78); color: #f5f5f7; font-size: 12.5px; font-weight: 500; padding: 6px 12px; border-radius: 999px; }
+@media (orientation: portrait) {
+  .player:not(.fs) .stage { flex: none; width: 100%; aspect-ratio: var(--ar, 1.7778); max-height: 62vh; }
+}
