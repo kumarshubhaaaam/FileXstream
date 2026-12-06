@@ -86,7 +86,7 @@ def reset(**item):
     DBI.__init__(); CALLS.clear(); savefiles._cfg_cache = None; savefiles._info_cache.clear()
     MODE.update(info={"msg": "OK", "status": 200, "result": [{**ITEM, **item}]}, play=PLAY, http=200, raise_=None)
     MODE["raise"] = None
-    run(savefiles.save_config({"enabled": True}, new_key=KEY))
+    run(savefiles.save_config({"enabled": True, "mode": "api"}, new_key=KEY))
 
 
 def code_of(link=LINK):
@@ -163,6 +163,42 @@ class Flow(unittest.TestCase):
         self.assertTrue(logs); self.assertNotIn(KEY, json.dumps(logs))
         MODE["raise"] = None; run(savefiles.test_connection())
         self.assertIsNotNone(run(savefiles.load_config(fresh=True))["last_success"])
+
+    def test_auto_falls_back_to_embed_but_only_when_approved(self):
+        reset(); run(savefiles.save_config({"mode": "auto"}))
+        run(savefiles.add_video(LINK)); run(savefiles.set_approval("ABCD1234", True))
+        MODE["raise"] = Timeout()
+        pb = run(resolve(LINK, {}))
+        self.assertEqual((pb.kind, pb.src), ("embed", "https://streamhls.to/e/ABCD1234"))
+        run(savefiles.set_approval("ABCD1234", False)); self.assertEqual(code_of(), "unapproved")
+
+    def test_auto_unverified_add_and_approve_when_api_down(self):
+        reset(); run(savefiles.save_config({"mode": "auto"})); MODE["raise"] = Timeout()
+        v = run(savefiles.add_video(LINK, "My clip")); self.assertEqual((v["status"], v["verified"], v["title"]), ("pending", False, "My clip"))
+        self.assertEqual(code_of(), "unapproved")
+        self.assertEqual(run(savefiles.set_approval("ABCD1234", True))["verified"], False)
+        self.assertEqual(run(resolve(LINK, {})).kind, "embed")
+
+    def test_auto_never_falls_back_on_content_problems(self):
+        reset(file_adult="1"); run(savefiles.save_config({"mode": "auto"}))
+        run(savefiles.add_video(LINK)); DBI.savefiles_videos.docs["ABCD1234"]["status"] = "approved"
+        self.assertEqual(code_of(), "prohibited")
+        reset(); run(savefiles.save_config({"mode": "auto"})); run(savefiles.add_video(LINK)); run(savefiles.set_approval("ABCD1234", True))
+        savefiles._info_cache.clear(); MODE["info"]["result"][0]["canplay"] = 0
+        self.assertEqual(code_of(), "encoding")
+        MODE["info"] = {"status": 404, "msg": "x"}; savefiles._info_cache.clear()
+        self.assertEqual(code_of(), "expired")
+
+    def test_embed_mode_needs_no_key_and_still_needs_approval(self):
+        reset(); run(savefiles.save_config({"mode": "embed"}, clear_key=True)); CALLS.clear()
+        self.assertEqual(code_of(), "unapproved")
+        run(savefiles.add_video(LINK, "Clip")); run(savefiles.set_approval("ABCD1234", True))
+        self.assertEqual(run(resolve(LINK, {})).src, "https://streamhls.to/e/ABCD1234"); self.assertEqual(CALLS, [])
+
+    def test_embed_host_allowlist(self):
+        reset(); run(savefiles.save_config({"mode": "embed", "embed_template": "https://evil.example/e/{code}"}))
+        run(savefiles.add_video(LINK)); run(savefiles.set_approval("ABCD1234", True))
+        self.assertEqual(code_of(), "blocked")
 
     def test_invalid_link(self):
         reset(); self.assertEqual(code_of("https://savefiles.com/a$"), "invalid_code")

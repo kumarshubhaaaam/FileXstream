@@ -122,10 +122,11 @@ function SaveFilesView() {
   const [key, setKey] = useState("");
   const [f, setF] = useState<any>(null);
   const [link, setLink] = useState("");
+  const [vtitle, setVtitle] = useState("");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (c && !f) setF({ api_base: c.api_base, info_path: c.info_path, play_path: c.play_path, auth_mode: c.auth_mode, key_param: c.key_param,
+    if (c && !f) setF({ mode: c.mode, embed_template: c.embed_template, api_base: c.api_base, info_path: c.info_path, play_path: c.play_path, auth_mode: c.auth_mode, key_param: c.key_param,
       require_public: c.moderation.require_public, block_premium_only: c.moderation.block_premium_only,
       max_duration_s: c.moderation.max_duration_s, blocked_words: (c.moderation.blocked_words ?? []).join(", ") });
   }, [c, f]);
@@ -137,7 +138,7 @@ function SaveFilesView() {
     finally { setBusy(false); reload(); reloadV(); reloadL(); }
   };
   const body = (extra: object = {}) => ({
-    api_base: f.api_base, info_path: f.info_path, play_path: f.play_path, auth_mode: f.auth_mode, key_param: f.key_param,
+    mode: f.mode, embed_template: f.embed_template, api_base: f.api_base, info_path: f.info_path, play_path: f.play_path, auth_mode: f.auth_mode, key_param: f.key_param,
     moderation: { require_public: f.require_public, block_premium_only: f.block_premium_only, max_duration_s: Number(f.max_duration_s) || 0,
       blocked_words: String(f.blocked_words).split(",").map((x: string) => x.trim()).filter(Boolean) },
     ...extra,
@@ -146,7 +147,7 @@ function SaveFilesView() {
   const toggle = () => run(() => adminApi.call("PUT", "/savefiles/config", { enabled: !c.enabled }), c.enabled ? "Integration disabled" : "Integration enabled");
   const clearKey = () => { if (confirm("Remove the saved API key?")) run(() => adminApi.call("PUT", "/savefiles/config", { clear_key: true }), "API key removed"); };
   const test = () => run(async () => { const r = await adminApi.call<{ ok: boolean; message: string }>("POST", "/savefiles/test"); if (!r.ok) throw new Error(r.message); }, "Connection successful");
-  const add = (e: React.FormEvent) => { e.preventDefault(); run(async () => { await adminApi.call("POST", "/savefiles/videos", { link }); setLink(""); }, "Video added. Review it and approve it to allow streaming"); };
+  const add = (e: React.FormEvent) => { e.preventDefault(); run(async () => { await adminApi.call("POST", "/savefiles/videos", { link, title: vtitle }); setLink(""); setVtitle(""); }, "Video added. Review it and approve it to allow streaming"); };
   const approve = (v: any, approved: boolean) => run(() => adminApi.call("PUT", `/savefiles/videos/${v.id}`, { approved }), approved ? "Video approved" : "Approval revoked");
   const del = (v: any) => { if (confirm("Remove this video from the list?")) run(() => adminApi.call("DELETE", `/savefiles/videos/${v.id}`), "Video removed"); };
   const st = c.status ?? {};
@@ -165,6 +166,9 @@ function SaveFilesView() {
       </div>
       <div className="panel"><h2>API configuration</h2><div className="pad form">
         <div className="hint">Saved key: <span className="mono">{c.api_key_masked || "none"}</span>{c.key_source === "env" && " (from server environment)"}</div>
+        <select className="in" value={f.mode} onChange={(e) => set("mode", e.target.value)} aria-label="Playback mode">
+          <option value="auto">Auto: API first, embed player as fallback</option><option value="api">API only</option><option value="embed">Embed player only (no API key needed)</option></select>
+        <input className="in" placeholder="Embed URL, e.g. https://streamhls.to/e/{code}" value={f.embed_template} onChange={(e) => set("embed_template", e.target.value)} />
         <input className="in" type="password" autoComplete="off" placeholder="Paste a new API key to replace it" value={key} onChange={(e) => setKey(e.target.value)} maxLength={256} />
         <input className="in" placeholder="API base URL" value={f.api_base} onChange={(e) => set("api_base", e.target.value)} />
         <input className="in" placeholder="Metadata path, e.g. /file/info?file_code={code}" value={f.info_path} onChange={(e) => set("info_path", e.target.value)} />
@@ -189,11 +193,12 @@ function SaveFilesView() {
           <div><button className="btn sm" disabled={busy} onClick={save}>Save moderation settings</button></div></div></div>
       <form className="panel" onSubmit={add}><h2>Add video</h2><div className="pad form">
         <input className="in" placeholder="SaveFiles link or file code" value={link} onChange={(e) => setLink(e.target.value)} required maxLength={2048} />
+        <input className="in" placeholder="Title (used only if the API cannot verify the video)" value={vtitle} onChange={(e) => setVtitle(e.target.value)} maxLength={200} />
         <div><button className="btn sm" disabled={busy || !link}>Look up</button></div></div></form>
       <div className="panel"><h2>Approved video management</h2><div className="tbl-wrap"><table className="t"><thead><tr><th>Video</th><th>Status</th><th /></tr></thead><tbody>
         {(videos ?? []).map((v) => (
           <tr key={v.id}><td style={{ maxWidth: 320 }}><div style={{ fontWeight: 500 }}>{v.title || "Untitled"}</div><div className="meta mono">{v.id}</div></td>
-            <td><span className={`pill ${pillFor(v.status)}`}>{v.status}</span>{v.reason && <div className="meta">{v.reason}</div>}</td>
+            <td><span className={`pill ${pillFor(v.status)}`}>{v.status}</span>{v.verified === false && <span className="pill" style={{ marginLeft: 6 }}>unverified</span>}{v.reason && <div className="meta">{v.reason}</div>}</td>
             <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
               {v.status === "approved" ? <button className="btn ghost sm" disabled={busy} onClick={() => approve(v, false)}>Revoke</button> : <button className="btn sm" disabled={busy} onClick={() => approve(v, true)}>Approve</button>}{" "}
               <button className="btn danger sm" disabled={busy} onClick={() => del(v)}>Remove</button></td></tr>))}

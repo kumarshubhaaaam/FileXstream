@@ -48,6 +48,11 @@ class Settings:
     # Authorized-delivery endpoint (returns result.versions[] / result.hls_direct). Confirm it in api.html.
     savefiles_play_path: str = os.getenv("SAVEFILES_PLAY_PATH", "/file/direct_link?file_code={code}")
     savefiles_account_path: str = os.getenv("SAVEFILES_ACCOUNT_PATH", "/account/info")
+    # Playback mode: auto (API first, embed fallback) | api | embed
+    savefiles_mode: str = os.getenv("SAVEFILES_MODE", "auto")
+    savefiles_embed_template: str = os.getenv("SAVEFILES_EMBED_TEMPLATE", "https://streamhls.to/e/{code}")
+    # Hosts an embed template may point to (also allowed in the CSP frame-src)
+    savefiles_embed_hosts: list[str] = field(default_factory=lambda: _list("SAVEFILES_EMBED_HOSTS") or ["streamhls.to"])
     savefiles_auth_mode: str = os.getenv("SAVEFILES_AUTH_MODE", "query")  # query | bearer | header
     savefiles_key_param: str = os.getenv("SAVEFILES_KEY_PARAM", "key")
     savefiles_field_title: str = os.getenv("SAVEFILES_FIELD_TITLE", "file_title")

@@ -60,6 +60,8 @@ async def load_config(fresh: bool = False) -> dict:
     key = saved_key or settings.savefiles_api_key
     cfg = {
         "enabled": bool(doc["enabled"]) if "enabled" in doc else bool(key),
+        "mode": doc.get("mode") or settings.savefiles_mode,
+        "embed_template": doc.get("embed_template") or settings.savefiles_embed_template,
         "api_key": key,
         "key_source": "admin" if saved_key else ("env" if key else "none"),
         "api_base": (doc.get("api_base") or settings.savefiles_api_base).rstrip("/"),
@@ -79,8 +81,28 @@ async def load_config(fresh: bool = False) -> dict:
     return cfg
 
 
+def _api_ok(cfg: dict) -> bool:
+    return bool(cfg["api_key"] and cfg["api_base"] and cfg["info_path"] and cfg["play_path"])
+
+
 def is_configured(cfg: dict) -> bool:
-    return bool(cfg["enabled"] and cfg["api_key"] and cfg["api_base"] and cfg["info_path"] and cfg["play_path"])
+    if not cfg["enabled"]:
+        return False
+    embed = bool(cfg["embed_template"])
+    return {"embed": embed, "api": _api_ok(cfg)}.get(cfg["mode"], _api_ok(cfg) or embed)
+
+
+# Problems with the provider/network (not with the content): in "auto" mode these fall back to the embed player.
+FALLBACK_CODES = {"unreachable", "timeout", "malformed", "rate_limited", "invalid_key", "provider_blocked",
+                  "unconfigured", "unavailable", "blocked"}
+
+
+def embed_url(cfg: dict, code: str) -> str:
+    url = cfg["embed_template"].replace("{code}", quote(code, safe=""))
+    u = urlsplit(url)
+    if u.scheme != "https" or (u.hostname or "").lower() not in settings.savefiles_embed_hosts:
+        raise SFError("The embed address is not allowed (see SAVEFILES_EMBED_HOSTS)", "blocked")
+    return url
 
 
 def public_config(cfg: dict) -> dict:
@@ -229,27 +251,45 @@ async def list_videos() -> list[dict]:
     return [_video_out(r) for r in rows]
 
 
-async def add_video(link: str) -> dict:
-    """Look the video up through the API and register it. It is never streamable until approved."""
+async def _verify(cfg: dict, code: str):
+    """Return the live file info, or None when only the embed fallback is possible (video stays unverified)."""
+    if cfg["mode"] == "embed":
+        return None
+    try:
+        return await fetch_file_info(cfg, code, fresh=True)
+    except SFError as e:
+        if cfg["mode"] == "auto" and cfg["embed_template"] and e.code in FALLBACK_CODES:
+            return None
+        raise
+
+
+async def add_video(link: str, title: str = "") -> dict:
+    """Register a video. It is never streamable until approved. Without API verification it is marked unverified."""
     cfg = await load_config(fresh=True)
     if not is_configured(cfg):
         raise SFError("SaveFiles playback is not configured by the administrator", "unconfigured")
     code = extract_code(link)
-    info = await fetch_file_info(cfg, code, fresh=True)
+    info = await _verify(cfg, code)
     db = get_db()
     prev = await db.savefiles_videos.find_one({"_id": code}) or {}
-    status, reason = "pending", ""
-    try:
-        check_eligibility(info, cfg["moderation"])
-        if prev.get("status") == "approved":
-            status = "approved"
-    except SFError as e:
-        status, reason = "rejected", e.message
     now = time.time()
-    doc = {"file_code": code, "title": info["title"], "thumbnail": info["thumbnail"], "duration": info["duration"],
-           "status": status, "reason": reason, "checked_at": now}
+    if info is None:
+        status = "approved" if prev.get("status") == "approved" else "pending"
+        doc = {"file_code": code, "title": title.strip()[:200] or prev.get("title", ""), "thumbnail": prev.get("thumbnail", ""),
+               "duration": prev.get("duration", 0), "status": status, "verified": False, "checked_at": now,
+               "reason": "Not verified by the API. Review the video yourself before approving"}
+    else:
+        status, reason = "pending", ""
+        try:
+            check_eligibility(info, cfg["moderation"])
+            if prev.get("status") == "approved":
+                status = "approved"
+        except SFError as e:
+            status, reason = "rejected", e.message
+        doc = {"file_code": code, "title": info["title"], "thumbnail": info["thumbnail"], "duration": info["duration"],
+               "status": status, "verified": True, "reason": reason, "checked_at": now}
     await db.savefiles_videos.update_one({"_id": code}, {"$set": doc, "$setOnInsert": {"added_at": now}}, upsert=True)
-    return _video_out({**(await db.savefiles_videos.find_one({"_id": code}))})
+    return _video_out(await db.savefiles_videos.find_one({"_id": code}))
 
 
 async def set_approval(code: str, approve: bool) -> dict:
@@ -262,15 +302,20 @@ async def set_approval(code: str, approve: bool) -> dict:
         await db.savefiles_videos.update_one({"_id": code}, {"$set": {"status": "pending", "reason": "Approval revoked"}})
     else:
         cfg = await load_config(fresh=True)
-        info = await fetch_file_info(cfg, code, fresh=True)  # re-verify right before approving
-        try:
-            check_eligibility(info, cfg["moderation"])
-        except SFError as e:
-            await db.savefiles_videos.update_one({"_id": code}, {"$set": {"status": "rejected", "reason": e.message, "checked_at": now}})
-            raise
-        await db.savefiles_videos.update_one(
-            {"_id": code}, {"$set": {"status": "approved", "reason": "", "approved_at": now, "checked_at": now,
-                                     "title": info["title"], "thumbnail": info["thumbnail"], "duration": info["duration"]}})
+        info = await _verify(cfg, code)  # re-verify right before approving (None = embed-only, unverified)
+        if info is None:
+            await db.savefiles_videos.update_one({"_id": code}, {"$set": {
+                "status": "approved", "verified": False, "reason": "Approved without API verification",
+                "approved_at": now, "checked_at": now}})
+        else:
+            try:
+                check_eligibility(info, cfg["moderation"])
+            except SFError as e:
+                await db.savefiles_videos.update_one({"_id": code}, {"$set": {"status": "rejected", "reason": e.message, "checked_at": now}})
+                raise
+            await db.savefiles_videos.update_one(
+                {"_id": code}, {"$set": {"status": "approved", "verified": True, "reason": "", "approved_at": now, "checked_at": now,
+                                         "title": info["title"], "thumbnail": info["thumbnail"], "duration": info["duration"]}})
     return _video_out(await db.savefiles_videos.find_one({"_id": code}))
 
 
@@ -284,19 +329,39 @@ async def list_logs(limit: int = 100) -> list[dict]:
 
 
 # ------------------------------------------------------------------ playback
-async def resolve_playback(url: str):
-    """Resolve a pasted SaveFiles link to an authorized stream. Raises SFError."""
-    from .providers import Playback  # local import: providers imports this module lazily
+def _embed_playback(cfg: dict, doc: dict, url: str, code: str):
+    from .providers import Playback
 
+    return Playback("savefiles", "embed", embed_url(cfg, code), url, doc.get("title") or "SaveFiles video",
+                    doc.get("thumbnail", ""), float(doc.get("duration") or 0))
+
+
+async def resolve_playback(url: str):
+    """Resolve a pasted SaveFiles link. Only admin-approved videos play: via the API player, or (mode
+    embed / auto fallback) via the embed player. Raises SFError."""
     cfg = await load_config()
     if not is_configured(cfg):
         raise SFError("SaveFiles playback is not configured by the administrator", "unconfigured")
     code = extract_code(url)
-
     doc = await get_db().savefiles_videos.find_one({"_id": code})
     if not doc or doc.get("status") != "approved":
         raise SFError("This SaveFiles video has not been approved for streaming", "unapproved")
+    if cfg["mode"] == "embed":
+        return _embed_playback(cfg, doc, url, code)
+    try:
+        return await _api_playback(cfg, doc, url, code)
+    except SFError as e:
+        if cfg["mode"] == "auto" and cfg["embed_template"] and e.code in FALLBACK_CODES:
+            await _log("embed-fallback", False, cfg, e.code, e.message, code)
+            return _embed_playback(cfg, doc, url, code)
+        raise
 
+
+async def _api_playback(cfg: dict, doc: dict, url: str, code: str):
+    from .providers import Playback  # local import: providers imports this module lazily
+
+    if not _api_ok(cfg):
+        raise SFError("SaveFiles playback is not configured by the administrator", "unconfigured")
     # Content checks run on every playback, against live provider data.
     info = await fetch_file_info(cfg, code)
     try:

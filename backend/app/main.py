@@ -24,7 +24,7 @@ CSP = "; ".join([
     "img-src 'self' data: https:",
     "media-src 'self' blob: https:",
     "connect-src 'self' blob: https:",
-    "frame-src https://www.youtube-nocookie.com https://player.vimeo.com",
+    "frame-src https://www.youtube-nocookie.com https://player.vimeo.com " + " ".join(f"https://{h}" for h in settings.savefiles_embed_hosts),
     "worker-src 'self' blob:",
     "font-src 'self' data:",
     "frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://*.telegram.org",

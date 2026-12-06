@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import savefiles
+from .config import settings
 from .savefiles_core import SFError
 from .security import admin_required, rate_limit
 
@@ -29,6 +30,8 @@ class ConfigIn(BaseModel):
     api_base: str | None = Field(None, max_length=300)
     info_path: str | None = Field(None, max_length=300)
     play_path: str | None = Field(None, max_length=300)
+    mode: str | None = Field(None, pattern="^(auto|api|embed)$")
+    embed_template: str | None = Field(None, max_length=300)
     auth_mode: str | None = Field(None, pattern="^(query|bearer|header)$")
     key_param: str | None = Field(None, max_length=60, pattern=r"^[A-Za-z0-9_-]+$")
     moderation: Moderation | None = None
@@ -41,7 +44,15 @@ async def get_config():
 
 @router.put("/config", dependencies=[rate_limit("sf-config", 30)])
 async def put_config(b: ConfigIn):
-    patch: dict = {"enabled": b.enabled, "auth_mode": b.auth_mode, "key_param": b.key_param}
+    patch: dict = {"enabled": b.enabled, "auth_mode": b.auth_mode, "key_param": b.key_param, "mode": b.mode}
+    if b.embed_template is not None and b.embed_template.strip():
+        t = b.embed_template.strip()
+        u = urlsplit(t.replace("{code}", "x"))
+        if u.scheme != "https" or "{code}" not in t:
+            raise HTTPException(422, "Embed template must be an https:// URL containing {code}")
+        if (u.hostname or "").lower() not in settings.savefiles_embed_hosts:
+            raise HTTPException(422, f"Host {u.hostname} is not allowed. Add it to SAVEFILES_EMBED_HOSTS first")
+        patch["embed_template"] = t
     if b.api_base is not None and b.api_base.strip():
         u = urlsplit(b.api_base.strip())
         if u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment:
@@ -77,6 +88,7 @@ async def logs(limit: int = 100):
 # ------------------------------------------------------------------ approved videos
 class VideoIn(BaseModel):
     link: str = Field(max_length=2048)
+    title: str = Field("", max_length=200)
 
 
 @router.get("/videos")
@@ -87,7 +99,7 @@ async def videos():
 @router.post("/videos", dependencies=[rate_limit("sf-video", 30)])
 async def add_video(b: VideoIn):
     try:
-        return await savefiles.add_video(b.link)
+        return await savefiles.add_video(b.link, b.title)
     except SFError as e:
         raise _fail(e)
 

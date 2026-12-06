@@ -52,6 +52,8 @@ Uses SaveFiles' official API (`https://savefiles.com/api`, key sent as the `key`
 
 Moderation controls (admin): public-only, block premium-only, max duration, blocked title words. Approval and the adult/unverified rejection are always on.
 
+**Playback modes** (admin → SaveFiles, or `SAVEFILES_MODE`): `auto` (default) tries the API player and falls back to the embed player (`SAVEFILES_EMBED_TEMPLATE`, default `https://streamhls.to/e/{code}`) when SaveFiles is unreachable, rate-limited, blocked or the key fails; `api` never uses the embed; `embed` needs no API key. The embed host must be listed in `SAVEFILES_EMBED_HOSTS` (it is added to the CSP). Admin approval is required in every mode. The fallback is used only for provider/network problems, never when a video is adult, private, deleted or still encoding. Videos added while the API cannot verify them are marked **unverified**: the embed player cannot be content-checked, so review them yourself before approving.
+
 **Errors handled:** invalid key, invalid code, deleted/expired, encoding in progress, playback unavailable, rate limits (429), timeouts, malformed JSON, private/restricted, adult/prohibited, SSRF-blocked addresses. The admin page shows the last successful request and an error log; keys and tokens are redacted from logs (auto-expire after 30 days).
 
 **Verify one thing:** the delivery request path defaults to `SAVEFILES_PLAY_PATH=/file/direct_link?file_code={code}`. I could not open `savefiles.com/api.html` while building this, so confirm that path (and the `result.versions` / `hls_direct` shape) against the docs and change it in the admin page if it differs.
@@ -110,4 +112,4 @@ With `APP_ENV=development` you can open `http://localhost:5173/?dev=12345` in a 
 
 ## Status of this build
 
-Backend logic is covered by `backend/tests` (25 tests, passing). The offline authoring environment had no `npm`/`pip` network access, so `npm run build`, the Docker image and the live Telegram + real SaveFiles flow have **not** been run. Run `docker compose up --build`, open `/admin` → SaveFiles, test the connection, add an authorized, age-appropriate sample video and approve it.
+Backend logic is covered by `backend/tests` (30 tests, passing). The offline authoring environment had no `npm`/`pip` network access, so `npm run build`, the Docker image and the live Telegram + real SaveFiles flow have **not** been run. Run `docker compose up --build`, open `/admin` → SaveFiles, test the connection, add an authorized, age-appropriate sample video and approve it.
