@@ -26,7 +26,8 @@ const TABS: { id: Tab; label: string; icon: typeof HomeIcon }[] = [
 function applyTheme(pref: Prefs["theme"]) {
   const mode = pref === "auto" ? tg.colorScheme : pref;
   document.documentElement.dataset.theme = mode;
-  tg.setChrome(mode === "dark" ? "#0c0c0e" : "#f5f5f7");
+  // chrome colour comes from the theme token so Telegram's header and bottom bar always match the app background
+  tg.setChrome(getComputedStyle(document.documentElement).getPropertyValue("--chrome-bg").trim() || (mode === "dark" ? "#000000" : "#f5f5f6"));
 }
 
 export default function App() {

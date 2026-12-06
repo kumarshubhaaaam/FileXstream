@@ -1,0 +1,75 @@
+/*
+ * File XStream design tokens.
+ *
+ * Loaded AFTER styles.css (see theme.css), so these values override the older :root blocks there.
+ * New screens and components should use only the semantic tokens below (--bg, --surface, --text, --accent ...)
+ * and never hard-code colours, so they pick up the theme automatically.
+ *
+ * Brand primitives were sampled from public/logo-512.png:
+ *   red #fb252d, white #fefefe, black #000000. The logo itself is flat (no gradient); the gradient below is a
+ *   small tonal step within the same red.
+ */
+:root {
+  /* ---- brand primitives (do not use directly in components; use the semantic tokens) */
+  --fx-red: #fb252d;        /* logo red */
+  --fx-red-hi: #ff5a5f;     /* red for text/icons on dark surfaces (6.3:1 on --surface) */
+  --fx-red-ink: #d3161f;    /* red for text/icons on light surfaces (5.4:1 on white) */
+  --fx-red-btn-hi: #e8202a; /* button gradient start (white text 4.5:1) */
+  --fx-red-btn-lo: #cc171f; /* button gradient end */
+  --fx-white: #fefefe;
+  --fx-black: #000000;
+
+  /* ---- semantic colour (dark is the default theme) */
+  --bg: #000000;
+  --surface: #0f0f10;
+  --surface-2: #18181a;
+  --surface-3: #232326;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --text: #f7f7f8;
+  --text-2: #a3a3a9;
+  --accent: var(--fx-red);        /* fills, indicators, switches, progress */
+  --accent-text: var(--fx-red-hi); /* accent used as text or icon colour */
+  --on-accent: #ffffff;
+  --danger: #ff7a80;
+  --ok: #5fbf86;
+
+  /* ---- component tokens */
+  --grad-brand: linear-gradient(180deg, var(--fx-red-btn-hi) 0%, var(--fx-red-btn-lo) 100%);
+  --grad-brand-hover: linear-gradient(180deg, #f0262f 0%, #d71a22 100%);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--fx-red) 22%, transparent);
+  --tab-bg: color-mix(in srgb, var(--bg) 94%, transparent);
+  --media-chip-bg: rgba(0, 0, 0, 0.78);
+  --seg-active: var(--surface-3);
+  --chrome-bg: #000000; /* Telegram header / background / bottom bar colour */
+
+  /* ---- shape */
+  --r-s: 8px;
+  --r-m: 12px;
+  --r-l: 16px;
+  --r-thumb: 10px;
+
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f5f5f6;
+  --surface: #ffffff;
+  --surface-2: #eeeef0;
+  --surface-3: #e2e2e5;
+  --line: rgba(0, 0, 0, 0.09);
+  --line-strong: rgba(0, 0, 0, 0.16);
+  --text: #0b0b0c;
+  --text-2: #606068;
+  --accent: var(--fx-red);
+  --accent-text: var(--fx-red-ink);
+  --on-accent: #ffffff;
+  --danger: #c4141c;
+  --ok: #1a7f44;
+
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--fx-red) 18%, transparent);
+  --seg-active: #ffffff;
+  --chrome-bg: #f5f5f6;
+
+  color-scheme: light;
+}
