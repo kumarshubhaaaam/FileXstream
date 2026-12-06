@@ -271,7 +271,8 @@ select.sel { background: var(--surface-2); border: 0; border-radius: var(--r-s);
   .player:not(.fs) .stage { flex: none; width: 100%; aspect-ratio: var(--ar, 1.7778); max-height: 62vh; }
 }
 
-/* Embedded provider (HDPlay4u/YouTube/Vimeo) in fullscreen: no duplicate header, and the video starts below Telegram's own
-   status bar / Back / minimize / menu overlay instead of sitting under it. Telegram's Back button already closes the player. */
-.player.embed.fs { padding: max(var(--sat), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px))) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+/* Embedded provider (HDPlay4u/YouTube/Vimeo) in fullscreen: no duplicate header and no reserved top strip, so the video
+   uses the whole screen. Telegram's own status bar / Back / minimize / menu icons simply float over the corners
+   (Telegram's Back button already closes the player). */
+.player.embed.fs { padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 .player.embed.fs .embed-top { display: none; }
