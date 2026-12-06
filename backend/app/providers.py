@@ -127,71 +127,14 @@ async def _probe(url: str) -> tuple[str, str, str]:
 
 
 async def _savefiles(url: str) -> Playback:
-    """Resolve via SaveFiles' official API. Endpoint shape comes from env (see README)."""
-    import httpx
+    """Resolve via SaveFiles' official API (metadata + authorized delivery, admin-approved videos only)."""
+    from . import savefiles
+    from .savefiles_core import SFError
 
-    if not (settings.savefiles_api_base and settings.savefiles_api_key and settings.savefiles_info_path):
-        raise ResolveError("SaveFiles playback is not configured by the administrator", "unconfigured")
-    code = urlsplit(url).path.strip("/").split("/")[-1]
-    code = re.sub(r"\.html?$", "", code)
-    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", code):
-        raise ResolveError("This SaveFiles link looks invalid", "unsupported")
-
-    path = settings.savefiles_info_path.replace("{code}", code)
-    api_url = settings.savefiles_api_base + path
-    headers, params = {"Accept": "application/json"}, {}
-    mode = settings.savefiles_auth_mode
-    if mode == "bearer":
-        headers["Authorization"] = f"Bearer {settings.savefiles_api_key}"
-    elif mode == "header":
-        headers[settings.savefiles_key_param] = settings.savefiles_api_key
-    else:
-        params[settings.savefiles_key_param] = settings.savefiles_api_key
     try:
-        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
-            r = await client.get(api_url, headers=headers, params=params)
-    except Exception:
-        raise ResolveError("SaveFiles could not be reached", "unreachable")
-    if r.status_code in (404, 410):
-        raise ResolveError("This SaveFiles link is unavailable or has expired", "expired")
-    if r.status_code in (401, 403):
-        raise ResolveError("This SaveFiles video is not available for streaming", "forbidden")
-    if r.status_code >= 400:
-        raise ResolveError("SaveFiles returned an error", "unreachable")
-    try:
-        data = r.json()
-    except ValueError:
-        raise ResolveError("SaveFiles returned an unexpected response", "unreachable")
-
-    def pick(fields: str):
-        # search the response (and a nested "result"/"data") for the first matching key
-        layers = [data] + [data[k] for k in ("result", "data") if isinstance(data.get(k), (dict, list))]
-        for layer in layers:
-            if isinstance(layer, list) and layer:
-                layer = layer[0]
-            if isinstance(layer, dict):
-                for f in fields.split(","):
-                    v = layer.get(f.strip())
-                    if v not in (None, "", []):
-                        return v
-        return None
-
-    stream = pick(settings.savefiles_field_stream)
-    if not isinstance(stream, str):
-        raise ResolveError("This SaveFiles video is not available for streaming", "forbidden")
-    try:
-        await validate_url(stream)
-    except UnsafeURL as e:
-        raise ResolveError(str(e), "blocked")
-    prov, kind = EXT_MAP.get(_ext(stream), ("mp4", "native"))
-    dur = pick(settings.savefiles_field_duration)
-    try:
-        dur = float(dur or 0)
-    except (TypeError, ValueError):
-        dur = 0
-    return Playback("savefiles", kind, stream, url, str(pick(settings.savefiles_field_title) or _title_from_url(url)),
-                    str(pick(settings.savefiles_field_thumb) or ""), dur,
-                    stream.startswith("http://"))
+        return await savefiles.resolve_playback(url)
+    except SFError as e:
+        raise ResolveError(e.message, e.code)
 
 
 def _ext(url: str) -> str:

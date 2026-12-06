@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from .config import settings
+from . import savefiles
 from .db import get_db, ping
 from .providers import PROVIDERS
 from .security import admin_required, issue_admin_token, rate_limit
@@ -237,5 +238,5 @@ async def health():
         "load": load, "cpu_count": os.cpu_count(), "memory": mem,
         "disk": {"total_gb": round(du.total / 1e9, 1), "free_gb": round(du.free / 1e9, 1)},
         "python": platform.python_version(), "bot_mode": settings.bot_mode,
-        "savefiles_configured": bool(settings.savefiles_api_base and settings.savefiles_api_key and settings.savefiles_info_path),
+        "savefiles_configured": savefiles.is_configured(await savefiles.load_config()),
     }

@@ -24,6 +24,9 @@ async def ensure_indexes() -> None:
     await db.failures.create_index("created_at")
     await db.reports.create_index("created_at")
     await db.announcements.create_index("created_at")
+    await db.savefiles_videos.create_index("status")
+    await db.integration_logs.create_index("created_dt", expireAfterSeconds=30 * 86400)
+    await db.integration_logs.create_index("created_at")
 
 
 async def ping() -> bool:

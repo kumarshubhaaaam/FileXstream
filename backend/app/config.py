@@ -39,17 +39,20 @@ class Settings:
     admin_password: str = os.getenv("ADMIN_PASSWORD", "")
     admin_token_ttl: int = _int("ADMIN_TOKEN_TTL", 8 * 3600)
 
-    # SaveFiles (configure from the provider's official API documentation)
+    # SaveFiles (official API: https://savefiles.com/api.html). These are the defaults;
+    # everything except SAVEFILES_HOSTS can be overridden from the admin panel (stored in MongoDB).
     savefiles_hosts: list[str] = field(default_factory=lambda: _list("SAVEFILES_HOSTS") or ["savefiles.com", "www.savefiles.com"])
-    savefiles_api_base: str = os.getenv("SAVEFILES_API_BASE", "").rstrip("/")
+    savefiles_api_base: str = os.getenv("SAVEFILES_API_BASE", "https://savefiles.com/api").rstrip("/")
     savefiles_api_key: str = os.getenv("SAVEFILES_API_KEY", "")
-    savefiles_info_path: str = os.getenv("SAVEFILES_INFO_PATH", "")
+    savefiles_info_path: str = os.getenv("SAVEFILES_INFO_PATH", "/file/info?file_code={code}")
+    # Authorized-delivery endpoint (returns result.versions[] / result.hls_direct). Confirm it in api.html.
+    savefiles_play_path: str = os.getenv("SAVEFILES_PLAY_PATH", "/file/direct_link?file_code={code}")
+    savefiles_account_path: str = os.getenv("SAVEFILES_ACCOUNT_PATH", "/account/info")
     savefiles_auth_mode: str = os.getenv("SAVEFILES_AUTH_MODE", "query")  # query | bearer | header
     savefiles_key_param: str = os.getenv("SAVEFILES_KEY_PARAM", "key")
-    savefiles_field_stream: str = os.getenv("SAVEFILES_FIELD_STREAM", "stream_url,hls_url,url,file_url,download_url")
-    savefiles_field_title: str = os.getenv("SAVEFILES_FIELD_TITLE", "title,file_title,name,filename")
-    savefiles_field_thumb: str = os.getenv("SAVEFILES_FIELD_THUMB", "thumbnail,thumb,poster,splash_img,screenshot")
-    savefiles_field_duration: str = os.getenv("SAVEFILES_FIELD_DURATION", "duration,length")
+    savefiles_field_title: str = os.getenv("SAVEFILES_FIELD_TITLE", "file_title")
+    savefiles_field_thumb: str = os.getenv("SAVEFILES_FIELD_THUMB", "player_img")
+    savefiles_field_duration: str = os.getenv("SAVEFILES_FIELD_DURATION", "file_length")
 
     # Security / networking
     allowed_ports: tuple[int, ...] = (80, 443, 8080, 8443, 8000, 8888)
