@@ -1,6 +1,6 @@
 import os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from app.savefiles_core import (SFError, check_eligibility, extract_code, mask_key, parse_delivery, parse_envelope,
+from app.savefiles_core import (SFError, check_playable, extract_code, mask_key, parse_delivery, parse_envelope,
                                 parse_file_info, pick_stream, redact)
 
 FIELDS = {"title": "file_title", "thumb": "player_img", "duration": "file_length"}
@@ -29,7 +29,7 @@ class Info(unittest.TestCase):
     def test_parse_and_normalise(self):
         i = parse_file_info(info_payload(), FIELDS, "ABCD1234")
         self.assertEqual((i["title"], i["duration"], i["canplay"], i["public"], i["adult"]), ("Sample Video", 120.0, True, True, False))
-        check_eligibility(i)
+        check_playable(i)
 
     def test_envelope_errors(self):
         cases = [({"status": 403, "msg": "Invalid key"}, "invalid_key"), ({"status": 429, "msg": "x"}, "rate_limited"),
@@ -48,25 +48,10 @@ class Info(unittest.TestCase):
     def test_code_mismatch(self):
         with self.assertRaises(SFError): parse_file_info(info_payload(file_code="OTHER"), FIELDS, "ABCD1234")
 
-    def test_eligibility_rules(self):
-        def code(**o):
-            try: check_eligibility(parse_file_info(info_payload(**o), FIELDS)); return "ok"
-            except SFError as e: return e.code
-        self.assertEqual(code(file_adult="1"), "prohibited")
-        self.assertEqual(code(file_adult=None), "unverified")
-        self.assertEqual(code(file_public=None), "unverified")
-        self.assertEqual(code(file_public="0"), "forbidden")
-        self.assertEqual(code(file_premium_only="1"), "forbidden")
-        self.assertEqual(code(canplay=0), "encoding")
-        self.assertEqual(code(canplay=None), "unavailable")
-
-    def test_moderation_settings(self):
-        i = parse_file_info(info_payload(), FIELDS)
-        with self.assertRaises(SFError): check_eligibility(i, {"max_duration_s": 60})
-        with self.assertRaises(SFError): check_eligibility(i, {"blocked_words": ["sample"]})
-        check_eligibility(parse_file_info(info_payload(file_public="0"), FIELDS), {"require_public": False})
-        # adult content is rejected no matter what the settings say
-        with self.assertRaises(SFError): check_eligibility(parse_file_info(info_payload(file_adult="1"), FIELDS), {"require_public": False, "block_premium_only": False})
+    def test_playable(self):
+        check_playable(parse_file_info(info_payload(), FIELDS))
+        with self.assertRaises(SFError) as cm: check_playable(parse_file_info(info_payload(canplay=0), FIELDS))
+        self.assertEqual(cm.exception.code, "encoding")
 
 
 class Delivery(unittest.TestCase):

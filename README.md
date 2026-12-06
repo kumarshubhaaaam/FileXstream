@@ -17,9 +17,9 @@ frontend/src  Mini App (Home, History, Saved, Profile, Player) and /admin dashbo
 | Source | How |
 |---|---|
 | MP4 / WebM | native `<video>`, played directly from the host |
+| SaveFiles | your API key (admin page) -> direct HLS/MP4 in the app's own player |
 | HLS `.m3u8` | HLS.js (native on Safari), adaptive + manual quality, subtitles |
 | DASH `.mpd` | dash.js, adaptive + manual quality, subtitles |
-| SaveFiles | official API via backend (see below) |
 | YouTube, Vimeo | their official embed players (their own controls) |
 
 Links without a file extension are detected by a headers-only probe (first 1 KB). Video bytes never pass through your server.
@@ -39,28 +39,12 @@ Links without a file extension are detected by a headers-only probe (first 1 KB)
 
 ## 2. SaveFiles
 
-Uses SaveFiles' official API (`https://savefiles.com/api`, key sent as the `key` query parameter). The key stays on the backend: it is stored **encrypted** in MongoDB (Fernet, derived from `SECRET_KEY`), shown only masked, and never sent to the browser. Keep `SECRET_KEY` stable; if it changes, re-enter the key.
+1. Open `/admin` → **SaveFiles**, paste your API key, **Save key**, then **Test connection**. The key is stored encrypted in MongoDB (keep `SECRET_KEY` stable) and never sent to the browser.
+2. Paste any of your SaveFiles links in the app. The backend asks the SaveFiles API for the file, gets a direct HLS or MP4 URL, and plays it in the app's own player (no SaveFiles player, so no player ads). Video bytes go from SaveFiles straight to the user.
 
-**Configure from the browser:** `/admin` → **SaveFiles**. Enable/disable, paste the key, save, **Test connection** (calls `GET /account/info` and checks the HTTP and JSON status). Settings persist in MongoDB, so they survive container restarts. Environment variables (`.env.example`) are only defaults.
+The delivery request path defaults to `SAVEFILES_PLAY_PATH=/file/direct_link?file_code={code}`; confirm it against the SaveFiles API docs. Errors show the reason (key rejected, rate limit, timeout, still encoding, deleted); the admin page shows the last error with the key redacted.
 
-**How playback works**
-
-1. In the admin SaveFiles page, **Add video** with a link or file code. The backend calls `GET /file/info?file_code=...` and parses `result[]` (`file_title`, `file_length`, `player_img`, `canplay`, `file_public`, `file_premium_only`, `file_adult`), normalising numbers/strings.
-2. The video is **pending** until an admin presses **Approve** (eligibility is re-checked at that moment). Adult, private, premium-only, not-yet-playable and unverifiable videos are rejected.
-3. When a user opens an approved link, the backend re-checks the provider's flags (every playback), then makes a separate delivery request and parses `result.versions[]` (`url`, `name`, `size`) and `result.hls_direct`. HLS is used when present (HLS.js), otherwise the best MP4 (native player). The stream URL is validated by the SSRF guard before it is returned.
-4. Anything not approved, adult or unverified is refused. Provider restrictions are never bypassed.
-
-Moderation controls (admin): public-only, block premium-only, max duration, blocked title words. Approval and the adult/unverified rejection are always on.
-
-**Playback modes** (admin → SaveFiles, or `SAVEFILES_MODE`): `auto` (default) tries the API player and falls back to the embed player (`SAVEFILES_EMBED_TEMPLATE`, default `https://streamhls.to/e/{code}`) when SaveFiles is unreachable, rate-limited, blocked or the key fails; `api` never uses the embed; `embed` needs no API key. The embed host must be listed in `SAVEFILES_EMBED_HOSTS` (it is added to the CSP). Admin approval is required in every mode. The fallback is used only for provider/network problems, never when a video is adult, private, deleted or still encoding. Videos added while the API cannot verify them are marked **unverified**: the embed player cannot be content-checked, so review them yourself before approving.
-
-**Approval switches** (admin → SaveFiles → Content moderation): *Require admin approval* (default on) and *Allow videos the API could not verify* (default off). With approval off, any SaveFiles link plays, but the API still rejects adult, private and premium-only videos. If the API is down or you use embed-only mode, those checks are impossible, so such videos play only when *Allow unverified* is on. Videos you rejected stay blocked.
-
-**Errors handled:** invalid key, invalid code, deleted/expired, encoding in progress, playback unavailable, rate limits (429), timeouts, malformed JSON, private/restricted, adult/prohibited, SSRF-blocked addresses. The admin page shows the last successful request and an error log; keys and tokens are redacted from logs (auto-expire after 30 days).
-
-**Verify one thing:** the delivery request path defaults to `SAVEFILES_PLAY_PATH=/file/direct_link?file_code={code}`. I could not open `savefiles.com/api.html` while building this, so confirm that path (and the `result.versions` / `hls_direct` shape) against the docs and change it in the admin page if it differs.
-
-Tests: `cd backend && python -m unittest discover -s tests` (parsing, eligibility, redaction, approval flow, error mapping, encryption; network and MongoDB are faked).
+Tests: `cd backend && python -m unittest discover -s tests`.
 
 ## 3. Run
 
@@ -101,7 +85,7 @@ With `APP_ENV=development` you can open `http://localhost:5173/?dev=12345` in a 
 
 ## Admin dashboard
 
-`https://<PUBLIC_URL>/admin`, signed in with `ADMIN_USERNAME` / `ADMIN_PASSWORD` (login is rate-limited; tokens are HMAC-signed and expire). It covers users and DAU/MAU, sessions, per-provider stats, failed playbacks, user suspension, provider toggles, maintenance mode, announcements, report moderation (block a video or a host), the SaveFiles integration page and server health.
+`https://<PUBLIC_URL>/admin`, signed in with `ADMIN_USERNAME` / `ADMIN_PASSWORD` (login is rate-limited; tokens are HMAC-signed and expire). It covers users and DAU/MAU, sessions, per-provider stats, failed playbacks, user suspension, provider toggles, maintenance mode, announcements, report moderation (block a video or a host) and server health.
 
 ## Security notes
 
@@ -114,4 +98,4 @@ With `APP_ENV=development` you can open `http://localhost:5173/?dev=12345` in a 
 
 ## Status of this build
 
-Backend logic is covered by `backend/tests` (34 tests, passing). The offline authoring environment had no `npm`/`pip` network access, so `npm run build`, the Docker image and the live Telegram + real SaveFiles flow have **not** been run. Run `docker compose up --build`, open `/admin` → SaveFiles, test the connection, add an authorized, age-appropriate sample video and approve it.
+Backend logic is covered by backend/tests (20 tests). The frontend and Docker image were written without network access in the authoring environment, so `npm install`, `tsc`, `vite build` and the live Telegram flow have **not been run**. Expect to run `docker compose up --build` once and fix anything the compiler flags. The first thing worth checking in a real Telegram client is the player (fullscreen, orientation lock, PiP availability vary by client version).

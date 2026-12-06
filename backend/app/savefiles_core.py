@@ -157,32 +157,10 @@ def parse_file_info(data, fields: dict, requested_code: str = "") -> dict:
     }
 
 
-DEFAULT_MODERATION = {"require_approval": True, "allow_unverified": False, "require_public": True, "block_premium_only": True, "max_duration_s": 0, "blocked_words": []}
-
-
-def check_eligibility(info: dict, mod: dict | None = None) -> None:
-    """Raise SFError unless the video may be streamed. Adult/unverified content is always rejected."""
-    mod = {**DEFAULT_MODERATION, **(mod or {})}
-    if info["adult"] is None or info["public"] is None:
-        # Flags missing: we cannot verify the content, so we do not stream it.
-        raise SFError("This video could not be verified and cannot be played", "unverified")
-    if info["adult"]:
-        raise SFError("This video is not available (content policy)", "prohibited")
-    if mod["require_public"] and not info["public"]:
-        raise SFError("This SaveFiles video is private or restricted", "forbidden")
-    if mod["block_premium_only"] and info["premium_only"]:
-        raise SFError("This SaveFiles video is restricted and cannot be played here", "forbidden")
+def check_playable(info: dict) -> None:
+    """Only refuse what cannot be played at all (still encoding / no player)."""
     if info["canplay"] is False:
         raise SFError("This video is still being processed. Please try again later", "encoding")
-    if info["canplay"] is None:
-        raise SFError("Playback is not available for this video", "unavailable")
-    title = info["title"].lower()
-    for w in mod.get("blocked_words") or []:
-        if w and w.lower() in title:
-            raise SFError("This video is not available (content policy)", "prohibited")
-    cap = as_int(mod.get("max_duration_s"))
-    if cap and info["duration"] > cap:
-        raise SFError("This video is longer than the allowed limit", "prohibited")
 
 
 # ------------------------------------------------------------------ delivery

@@ -61,7 +61,7 @@ def _host(url: str) -> str:
 def detect_provider(url: str) -> str | None:
     host = _host(url)
     path = urlsplit(url).path.lower()
-    if host in settings.savefiles_hosts or host in settings.savefiles_embed_hosts:
+    if host in settings.savefiles_hosts:
         return "savefiles"
     if host in ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"):
         return "youtube"
@@ -127,7 +127,6 @@ async def _probe(url: str) -> tuple[str, str, str]:
 
 
 async def _savefiles(url: str) -> Playback:
-    """Resolve via SaveFiles' official API (metadata + authorized delivery, admin-approved videos only)."""
     from . import savefiles
     from .savefiles_core import SFError
 
@@ -135,11 +134,6 @@ async def _savefiles(url: str) -> Playback:
         return await savefiles.resolve_playback(url)
     except SFError as e:
         raise ResolveError(e.message, e.code)
-
-
-def _ext(url: str) -> str:
-    m = re.search(r"(\.[a-z0-9]{2,4})$", urlsplit(url).path.lower())
-    return m.group(1) if m else ""
 
 
 async def _oembed(endpoint: str, url: str) -> dict:

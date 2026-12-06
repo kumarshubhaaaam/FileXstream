@@ -39,25 +39,15 @@ class Settings:
     admin_password: str = os.getenv("ADMIN_PASSWORD", "")
     admin_token_ttl: int = _int("ADMIN_TOKEN_TTL", 8 * 3600)
 
-    # SaveFiles (official API: https://savefiles.com/api.html). These are the defaults;
-    # everything except SAVEFILES_HOSTS can be overridden from the admin panel (stored in MongoDB).
+    # SaveFiles (official API). The key is normally pasted in /admin; env is only a fallback.
     savefiles_hosts: list[str] = field(default_factory=lambda: _list("SAVEFILES_HOSTS") or ["savefiles.com", "www.savefiles.com"])
     savefiles_api_base: str = os.getenv("SAVEFILES_API_BASE", "https://savefiles.com/api").rstrip("/")
     savefiles_api_key: str = os.getenv("SAVEFILES_API_KEY", "")
-    savefiles_info_path: str = os.getenv("SAVEFILES_INFO_PATH", "/file/info?file_code={code}")
-    # Authorized-delivery endpoint (returns result.versions[] / result.hls_direct). Confirm it in api.html.
-    savefiles_play_path: str = os.getenv("SAVEFILES_PLAY_PATH", "/file/direct_link?file_code={code}")
-    savefiles_account_path: str = os.getenv("SAVEFILES_ACCOUNT_PATH", "/account/info")
-    # Playback mode: auto (API first, embed fallback) | api | embed
-    savefiles_mode: str = os.getenv("SAVEFILES_MODE", "auto")
-    savefiles_embed_template: str = os.getenv("SAVEFILES_EMBED_TEMPLATE", "https://streamhls.to/e/{code}")
-    # Hosts an embed template may point to (also allowed in the CSP frame-src)
-    savefiles_embed_hosts: list[str] = field(default_factory=lambda: _list("SAVEFILES_EMBED_HOSTS") or ["streamhls.to"])
-    # Moderation defaults (admin panel overrides). Approval + verification are ON by default.
-    savefiles_require_approval: bool = _bool("SAVEFILES_REQUIRE_APPROVAL", True)
-    savefiles_allow_unverified: bool = _bool("SAVEFILES_ALLOW_UNVERIFIED", False)
-    savefiles_auth_mode: str = os.getenv("SAVEFILES_AUTH_MODE", "query")  # query | bearer | header
     savefiles_key_param: str = os.getenv("SAVEFILES_KEY_PARAM", "key")
+    savefiles_account_path: str = os.getenv("SAVEFILES_ACCOUNT_PATH", "/account/info")
+    savefiles_info_path: str = os.getenv("SAVEFILES_INFO_PATH", "/file/info?file_code={code}")
+    # Delivery request (returns result.versions[] / result.hls_direct). Confirm the exact path in api.html.
+    savefiles_play_path: str = os.getenv("SAVEFILES_PLAY_PATH", "/file/direct_link?file_code={code}")
     savefiles_field_title: str = os.getenv("SAVEFILES_FIELD_TITLE", "file_title")
     savefiles_field_thumb: str = os.getenv("SAVEFILES_FIELD_THUMB", "player_img")
     savefiles_field_duration: str = os.getenv("SAVEFILES_FIELD_DURATION", "file_length")
