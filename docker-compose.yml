@@ -2,6 +2,9 @@ services:
   app:
     build: .
     restart: unless-stopped
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     env_file: .env
     environment:
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017}

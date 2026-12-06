@@ -86,8 +86,8 @@ async def _get(key: str, path_tpl: str, code: str = ""):
     try:
         resp, body, _ = await safe_request("GET", _url(key, path_tpl, code), headers={"Accept": "application/json"},
                                            timeout=10, read_limit=512 * 1024)
-    except UnsafeURL:
-        raise SFError("The SaveFiles API address is not allowed", "blocked")
+    except UnsafeURL as e:  # reason only (no URL, no key)
+        raise SFError(f"SaveFiles API address blocked: {e}", "blocked")
     except httpx.TimeoutException:
         raise SFError("SaveFiles took too long to respond", "timeout")
     except Exception as e:  # class name only: the message could contain the URL (and key)
@@ -137,8 +137,8 @@ async def resolve_playback(url: str):
     stream, kind = pick_stream(delivery)
     try:
         await validate_url(stream)
-    except UnsafeURL:
-        raise SFError("This video's stream address is not allowed", "blocked")
+    except UnsafeURL as e:
+        raise SFError(f"This video's stream address was blocked: {e}", "blocked")
     return Playback("savefiles", kind, stream, url, info["title"] or "SaveFiles video",
                     delivery["thumbnail"] or info["thumbnail"], delivery["duration"] or info["duration"],
                     stream.startswith("http://"))

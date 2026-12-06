@@ -55,6 +55,10 @@ class Settings:
     # Security / networking
     allowed_ports: tuple[int, ...] = (80, 443, 8080, 8443, 8000, 8888)
     allow_private_targets: bool = _bool("ALLOW_PRIVATE_TARGETS", False)  # keep False in production
+    # If the server's DNS fails or answers with a private/non-public IP for a public host (VPN/filter DNS, fake-IP,
+    # broken resolver), re-resolve via DNS-over-HTTPS. Results must still be public, so SSRF protection is unchanged.
+    doh_fallback: bool = _bool("DOH_FALLBACK", True)
+    doh_endpoints: list[str] = field(default_factory=lambda: _list("DOH_ENDPOINTS") or ["https://1.1.1.1/dns-query", "https://8.8.8.8/resolve"])
     probe_timeout: float = float(os.getenv("PROBE_TIMEOUT", "8"))
     max_redirects: int = _int("MAX_REDIRECTS", 3)
     rate_resolve: int = _int("RATE_RESOLVE_PER_MIN", 20)

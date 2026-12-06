@@ -90,7 +90,7 @@ With `APP_ENV=development` you can open `http://localhost:5173/?dev=12345` in a 
 ## Security notes
 
 - **Auth:** every API call carries Telegram `initData`, verified server-side with HMAC-SHA256 using the bot token (the official algorithm) and a max age. Suspended users are rejected.
-- **SSRF:** only http(s) on a port allowlist, no embedded credentials, DNS resolved and every address must be public, the connection is pinned to the validated IP, and each redirect is re-validated (max 3). Only headers plus the first KB are read.
+- **SSRF:** only http(s) on a port allowlist, no embedded credentials, DNS resolved (with a DNS-over-HTTPS fallback if the server DNS is broken or returns private IPs) and every address must be public, the connection is pinned to the validated IP, and each redirect is re-validated (max 3). Only headers plus the first KB are read.
 - **Rate limits:** per-IP sliding windows (stricter on `/resolve` and admin login).
 - **Headers:** CSP, `nosniff`, no-referrer, `frame-ancestors` limited to Telegram.
 - **Content:** users can report videos; admins can block a video or a whole host. Blocklists apply to every resolve.

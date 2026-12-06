@@ -6,12 +6,16 @@ rebinding race cannot swap it for an internal address.
 """
 import asyncio
 import ipaddress
+import logging
 import socket
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 
 from .config import settings
+
+
+log = logging.getLogger("filexstrem.ssrf")
 
 
 class UnsafeURL(Exception):
@@ -23,6 +27,63 @@ def _is_public(ip: str) -> bool:
     if getattr(addr, "ipv4_mapped", None):
         addr = addr.ipv4_mapped
     return addr.is_global
+
+
+def _sorted_ips(ips) -> list[str]:
+    """Unique IPs, IPv4 first (many servers have no IPv6 route)."""
+    out = list(dict.fromkeys(ips))
+    return sorted(out, key=lambda ip: ":" in ip)
+
+
+async def _doh_lookup(host: str) -> list[str]:
+    """Resolve A/AAAA through DNS-over-HTTPS (JSON API), ignoring the system resolver."""
+    found: list[str] = []
+    async with httpx.AsyncClient(timeout=4.0, trust_env=False, follow_redirects=False) as client:
+        for rtype, code in (("A", 1), ("AAAA", 28)):
+            for endpoint in settings.doh_endpoints:
+                try:
+                    r = await client.get(endpoint, params={"name": host, "type": rtype},
+                                         headers={"accept": "application/dns-json"})
+                    answers = r.json().get("Answer") or []
+                except Exception:
+                    continue
+                for a in answers:
+                    if a.get("type") == code:
+                        try:
+                            found.append(str(ipaddress.ip_address(str(a.get("data", "")).strip())))
+                        except ValueError:
+                            pass
+                break  # first endpoint that answered wins
+    return found
+
+
+async def _resolve(host: str, port: int) -> list[str]:
+    """Return public IPs for host, or raise UnsafeURL with the real reason."""
+    try:
+        literal = str(ipaddress.ip_address(host))
+    except ValueError:
+        literal = ""  # a hostname
+    if literal:
+        if settings.allow_private_targets or _is_public(literal):
+            return [literal]
+        raise UnsafeURL("This address is not allowed")
+    sys_ips: list[str] = []
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        sys_ips = _sorted_ips(i[4][0].split("%")[0] for i in infos)
+    except socket.gaierror:
+        pass
+    if sys_ips and (settings.allow_private_targets or all(_is_public(ip) for ip in sys_ips)):
+        return sys_ips
+    if settings.doh_fallback:
+        public = [ip for ip in await _doh_lookup(host) if _is_public(ip)]
+        if public:
+            log.warning("system DNS gave %s for %s; using DoH result %s", sys_ips or "no answer", host, public)
+            return _sorted_ips(public)
+    if not sys_ips:
+        raise UnsafeURL("Could not resolve this host (DNS failed)")
+    log.warning("blocked %s: resolves to non-public address(es) %s and DoH found no public one", host, sys_ips)
+    raise UnsafeURL("This host resolves to a private/non-public address (check the server's DNS)")
 
 
 async def validate_url(raw: str) -> tuple[str, str, list[str]]:
@@ -41,15 +102,7 @@ async def validate_url(raw: str) -> tuple[str, str, list[str]]:
     port = parts.port or (443 if parts.scheme == "https" else 80)
     if port not in settings.allowed_ports:
         raise UnsafeURL("This port is not allowed")
-    try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror:
-        raise UnsafeURL("Could not resolve this host")
-    ips = list({i[4][0] for i in infos})
-    if not ips:
-        raise UnsafeURL("Could not resolve this host")
-    if not settings.allow_private_targets and not all(_is_public(ip) for ip in ips):
-        raise UnsafeURL("This address is not allowed")
+    ips = await _resolve(host, port)
     return raw, host, ips
 
 
