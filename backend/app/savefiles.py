@@ -5,6 +5,7 @@ SECRET_KEY) and never sent to the browser. A pasted SaveFiles link is turned int
 app's own player plays, so the user's phone loads the video straight from SaveFiles' servers.
 All requests use the SSRF-safe client.
 """
+import asyncio
 import base64
 import hashlib
 import json
@@ -21,6 +22,8 @@ from .savefiles_core import (SFError, check_playable, extract_code, mask_key, pa
 from .ssrf import UnsafeURL, safe_request, validate_url
 
 _cache: tuple[float, dict] | None = None
+_pb_cache: dict[str, tuple[float, object]] = {}
+_PB_TTL = 90.0  # direct links stay valid far longer; reopening/retrying a video skips both API calls
 
 
 def _fernet() -> Fernet:
@@ -53,6 +56,7 @@ async def public_config() -> dict:
 
 async def save_key(key: str | None, clear: bool) -> dict:
     global _cache
+    _pb_cache.clear()
     ops: dict = {}
     if key:
         ops["$set"] = {"api_key_enc": _fernet().encrypt(key.strip().encode()).decode(), "status": {"state": "untested", "at": None, "message": ""}}
@@ -123,13 +127,25 @@ async def resolve_playback(url: str):
     from .providers import Playback  # providers imports this module lazily
 
     key = (await load_config())["api_key"]
+    if not key:
+        raise SFError("SaveFiles playback is not configured by the administrator", "unconfigured")
     code = extract_code(url)
+    hit = _pb_cache.get(code)
+    if hit and time.monotonic() - hit[0] < _PB_TTL:
+        return hit[1]
     fields = {"title": settings.savefiles_field_title, "thumb": settings.savefiles_field_thumb,
               "duration": settings.savefiles_field_duration}
     try:
-        info = parse_file_info(await _get(key, settings.savefiles_info_path, code), fields, code)
+        # both API calls at once (was sequential: two full round trips before playback could start)
+        info_raw, play_raw = await asyncio.gather(_get(key, settings.savefiles_info_path, code),
+                                                  _get(key, settings.savefiles_play_path, code), return_exceptions=True)
+        if isinstance(info_raw, BaseException):
+            raise info_raw
+        info = parse_file_info(info_raw, fields, code)
         check_playable(info)
-        delivery = parse_delivery(await _get(key, settings.savefiles_play_path, code))
+        if isinstance(play_raw, BaseException):
+            raise play_raw
+        delivery = parse_delivery(play_raw)
     except SFError as e:
         if e.code in ("invalid_key", "unreachable", "timeout", "provider_blocked", "malformed", "rate_limited"):
             await _set_status("error", e.message, key)  # shows in the admin page
@@ -139,6 +155,10 @@ async def resolve_playback(url: str):
         await validate_url(stream)
     except UnsafeURL as e:
         raise SFError(f"This video's stream address was blocked: {e}", "blocked")
-    return Playback("savefiles", kind, stream, url, info["title"] or "SaveFiles video",
-                    delivery["thumbnail"] or info["thumbnail"], delivery["duration"] or info["duration"],
-                    stream.startswith("http://"))
+    pb = Playback("savefiles", kind, stream, url, info["title"] or "SaveFiles video",
+                  delivery["thumbnail"] or info["thumbnail"], delivery["duration"] or info["duration"],
+                  stream.startswith("http://"))
+    if len(_pb_cache) > 256:
+        _pb_cache.clear()
+    _pb_cache[code] = (time.monotonic(), pb)
+    return pb

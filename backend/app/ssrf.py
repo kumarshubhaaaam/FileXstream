@@ -8,6 +8,7 @@ import asyncio
 import ipaddress
 import logging
 import socket
+import time
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -57,7 +58,24 @@ async def _doh_lookup(host: str) -> list[str]:
     return found
 
 
+_DNS_TTL = 60.0
+_dns_cache: dict[tuple[str, int], tuple[float, list[str]]] = {}
+
+
 async def _resolve(host: str, port: int) -> list[str]:
+    """Cached (60 s) wrapper: every request used to pay a fresh DNS lookup."""
+    key = (host.lower(), port)
+    hit = _dns_cache.get(key)
+    if hit and time.monotonic() - hit[0] < _DNS_TTL:
+        return list(hit[1])
+    ips = await _resolve_uncached(host, port)
+    if len(_dns_cache) > 512:
+        _dns_cache.clear()
+    _dns_cache[key] = (time.monotonic(), ips)
+    return list(ips)
+
+
+async def _resolve_uncached(host: str, port: int) -> list[str]:
     """Return public IPs for host, or raise UnsafeURL with the real reason."""
     try:
         literal = str(ipaddress.ip_address(host))

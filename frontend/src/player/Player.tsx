@@ -100,6 +100,14 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
       set(best.l.index); setLevel(best.l.index);
     };
 
+    try {
+      const origin = new URL(pb.src).origin;
+      if (!document.head.querySelector(`link[rel="preconnect"][href="${origin}"]`)) {
+        const l = document.createElement("link"); l.rel = "preconnect"; l.href = origin; l.crossOrigin = "anonymous";
+        document.head.appendChild(l);
+      }
+    } catch { /* noop */ }
+
     (async () => {
       try {
         if (pb.kind === "native") {
@@ -110,9 +118,13 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
           if (Hls.isSupported()) {
             const hls = new Hls({
               startPosition: startAt || -1, enableWorker: true, lowLatencyMode: false,
-              maxBufferLength: 90, maxMaxBufferLength: 180, maxBufferSize: 120 * 1000 * 1000, backBufferLength: 30,
-              startFragPrefetch: true, abrEwmaDefaultEstimate: 5_000_000, abrBandWidthFactor: 0.9, abrBandWidthUpFactor: 0.6,
-              fragLoadPolicy: { default: { maxTimeToFirstByteMs: 15000, maxLoadTimeMs: 60000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 500, maxRetryDelayMs: 4000 }, errorRetry: { maxNumRetry: 5, retryDelayMs: 500, maxRetryDelayMs: 4000 } } },
+              // start from a measured bitrate, not the first (often highest) rendition listed in the manifest
+              startLevel: -1, testBandwidth: true, startFragPrefetch: true,
+              // never fetch more pixels than the player shows (phone portrait = 360p/480p is plenty)
+              capLevelToPlayerSize: true,
+              maxBufferLength: 60, maxMaxBufferLength: 120, maxBufferSize: 80 * 1000 * 1000, backBufferLength: 30,
+              abrBandWidthFactor: 0.9, abrBandWidthUpFactor: 0.65, maxStarvationDelay: 3,
+              fragLoadPolicy: { default: { maxTimeToFirstByteMs: 12000, maxLoadTimeMs: 60000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 300, maxRetryDelayMs: 3000 }, errorRetry: { maxNumRetry: 5, retryDelayMs: 500, maxRetryDelayMs: 4000 } } },
             });
             hlsRef.current = hls;
             hls.on(Hls.Events.MANIFEST_PARSED, (_: any, d: any) => {
@@ -222,6 +234,17 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
     return () => offs.forEach((f) => f());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEmbed, pb.src]);
+
+  // -------- stall guard: long rebuffer on Auto -> cap quality one step lower (hls.js only)
+  useEffect(() => {
+    if (!buffering || error || isEmbed) return;
+    const t = window.setTimeout(() => {
+      const h = hlsRef.current;
+      if (!h || !h.autoLevelEnabled || h.currentLevel <= 0) return;
+      h.autoLevelCapping = h.currentLevel - 1;
+    }, 4000);
+    return () => window.clearTimeout(t);
+  }, [buffering, error, isEmbed]);
 
   // -------- progress persistence
   useEffect(() => {
@@ -379,7 +402,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
   return (
     <div className={`player${fs ? " fs" : ""}`} ref={root} style={{ ["--ar" as string]: clamp(ar, 0.75, 2.4) }}>
       <div className="stage" ref={stageRef}>
-        <video ref={vid} playsInline {...{ "webkit-playsinline": "true" }} preload="metadata" poster={pb.thumbnail || undefined} crossOrigin={undefined} disablePictureInPicture={!canPip}
+        <video ref={vid} playsInline {...{ "webkit-playsinline": "true" }} preload="auto" poster={pb.thumbnail || undefined} crossOrigin={undefined} disablePictureInPicture={!canPip}
           style={{ ["--fit" as string]: fit, ["--zoom" as string]: zoom, ["--tx" as string]: `${pan.x}px`, ["--ty" as string]: `${pan.y}px` }} />
         <div className="tap-zone" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={(e) => { ptrs.current.delete(e.pointerId); }} />
         {zoom > 1.02 && <button className="zoom-pill" onClick={resetView}>{zoom.toFixed(1)}× · Reset</button>}

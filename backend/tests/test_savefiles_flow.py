@@ -58,7 +58,7 @@ run = asyncio.run
 
 
 def reset(save_key=True):
-    DBI.__init__(); savefiles._cache = None
+    DBI.__init__(); savefiles._cache = None; savefiles._pb_cache.clear()
     MODE.clear(); MODE.update(account={"status": 200, "msg": "OK", "result": {}}, info={"status": 200, "result": [dict(ITEM)]}, play=json.loads(json.dumps(PLAY)))
     if save_key: run(savefiles.save_key(KEY, False))
 
@@ -79,7 +79,12 @@ class Flow(unittest.TestCase):
         reset(); pb = run(resolve(LINK, {}))
         self.assertEqual((pb.provider, pb.kind, pb.src, pb.title), ("savefiles", "hls", "https://c/m.m3u8", "Sample"))
         MODE["play"]["result"]["hls_direct"] = None
+        savefiles._pb_cache.clear()
         pb = run(resolve("https://savefiles.com/d/ABCD1234", {})); self.assertEqual((pb.kind, pb.src), ("native", "https://c/h.mp4"))
+
+    def test_second_open_uses_cache(self):
+        reset(); run(resolve(LINK, {})); MODE["raise"] = Timeout()
+        self.assertEqual(run(resolve(LINK, {})).src, "https://c/m.m3u8")
 
     def test_not_configured(self):
         reset(save_key=False); self.assertEqual(code_of(), "unconfigured")

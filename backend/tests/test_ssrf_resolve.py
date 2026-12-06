@@ -34,11 +34,16 @@ ssrf.asyncio = types.SimpleNamespace(get_running_loop=lambda: FakeLoop())
 
 class T(unittest.TestCase):
     def setUp(self):
-        SYS.clear(); DOH.clear()
+        SYS.clear(); DOH.clear(); ssrf._dns_cache.clear()
 
     def test_public_system_dns(self):
         SYS["a.com"] = ["93.184.216.34"]
         self.assertEqual(run(ssrf._resolve("a.com", 443)), ["93.184.216.34"])
+
+    def test_dns_cached(self):
+        SYS["c.com"] = ["93.184.216.34"]
+        run(ssrf._resolve("c.com", 443)); SYS.pop("c.com")
+        self.assertEqual(run(ssrf._resolve("c.com", 443)), ["93.184.216.34"])
 
     def test_ipv4_first(self):
         SYS["a.com"] = ["2606:2800::1", "93.184.216.34"]
