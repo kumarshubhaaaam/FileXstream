@@ -22,6 +22,7 @@ frontend/src  Mini App (Home, History, Saved, Profile, Player) and /admin dashbo
 | HLS `.m3u8` | HLS.js (native on Safari), adaptive + manual quality, subtitles |
 | DASH `.mpd` | dash.js, adaptive + manual quality, subtitles |
 | YouTube, Vimeo | their official embed players (their own controls) |
+| HDPlay4u | movie / series-episode links -> official API (HLS/MP4 in the app's own player) or official embed; off until configured (section 2c) |
 
 Links without a file extension are detected by a headers-only probe (first 1 KB). Video bytes never pass through your server (the optional Mega relay for non-service-worker clients is the one exception).
 
@@ -46,6 +47,33 @@ Links without a file extension are detected by a headers-only probe (first 1 KB)
 The delivery request path defaults to `SAVEFILES_PLAY_PATH=/file/direct_link?file_code={code}`; confirm it against the SaveFiles API docs. Errors show the reason (key rejected, rate limit, timeout, still encoding, deleted); the admin page shows the last error with the key redacted.
 
 Tests: `cd backend && python -m unittest discover -s tests`.
+
+## 2c. HDPlay4u (movies and series episodes)
+
+HDPlay4u is **opt-in and authorization-based**. There is no built-in endpoint: until you paste the embed and/or API details that HDPlay4u authorized for you, every HDPlay4u link returns a clear *"no authorized API or embed is configured"* error. Nothing is scraped, proxied, or worked around, and DRM or auth-gated streams are not bypassed.
+
+**Supported links** (host must be in `HDPLAY4U_HOSTS`; the IMDb ID `tt0000000` is required):
+
+| Kind | Examples |
+|---|---|
+| Movie | `https://hdplay4u.com/movie/tt0111161`, `.../watch/movie/tt0111161`, `.../embed?imdb=tt0111161` |
+| Episode | `.../tv/tt0944947/3/9`, `.../tv/tt0944947/3-9`, `.../tv/tt0944947/3x9`, `.../series/tt0944947/s03e09`, `.../series/tt0944947/season-3/episode-9`, `.../embed/tt0944947?season=3&episode=9` (`s=`/`e=` also work) |
+
+A series link without season and episode, a missing IMDb ID, or an out-of-range number (season 0-99, episode 1-9999) is rejected with a specific message.
+
+**Configure** (`.env`, see `.env.example`). Use either or both; placeholders are `{imdb}`, `{season}`, `{episode}`:
+
+- **Embed:** `HDPLAY4U_EMBED_MOVIE`, `HDPLAY4U_EMBED_EPISODE` (https only). The embed host is added to the CSP `frame-src` and Permissions-Policy automatically, and shown in the existing embed player.
+- **API:** `HDPLAY4U_API_BASE`, `HDPLAY4U_API_KEY`, `HDPLAY4U_KEY_HEADER` (default `X-API-Key`), `HDPLAY4U_API_MOVIE`, `HDPLAY4U_API_EPISODE`, `HDPLAY4U_PREFER=hls|mp4`. The JSON is expected to carry `hls` / `m3u8` and/or `sources[]` (`url`, `quality`) under the top level or `result`/`data`; adjust the paths to match HDPlay4u's documentation. HLS/MP4 then plays in the app's own player, so quality, audio tracks and subtitles come from the stream's manifest, as for any HLS link. If the API gives a definite "gone" / key-rejected answer it is shown as is; on a transient failure the embed is used as a fallback when configured.
+- `HDPLAY4U_EMBED_CHECK=true` probes the embed's first KB; only a 404/410 counts as unavailable.
+
+**Behaviour**
+- Admin -> **Providers** has an HDPlay4u toggle (like the others); disabled returns "playback is currently disabled".
+- Credits are charged only after a successful resolve, so an unsupported, unavailable, disabled or failed link costs nothing. The embed itself cannot report errors that happen after it loads.
+- Watch history and favorites key off the pasted link; an embed records the play only (no position), as with YouTube/Vimeo. Overview shows HDPlay4u sessions and failures per provider.
+- SSRF protection, URL validation and rate limits are the same as every other provider; API answers are cached for 90 s. Video bytes never pass through your server.
+
+Tests: `backend/tests/test_hdplay4u_core.py` (link parsing, API parsing) and `test_hdplay4u_flow.py` (gating, errors, embed/API paths).
 
 ## 2a. Mega
 

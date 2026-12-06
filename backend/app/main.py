@@ -18,6 +18,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("filexstrem")
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
+from . import hdplay4u as _hd
+
+_FRAMES = " ".join(["https://www.youtube-nocookie.com", "https://player.vimeo.com", *_hd.embed_origins()])  # + the configured HDPlay4u embed host(s)
+
 CSP = "; ".join([
     "default-src 'self'",
     "script-src 'self' https://telegram.org",
@@ -25,7 +29,7 @@ CSP = "; ".join([
     "img-src 'self' data: blob: https:",  # blob: = decrypted Mega thumbnails/images
     "media-src 'self' blob: https:",
     "connect-src 'self' blob: https:",
-    "frame-src https://www.youtube-nocookie.com https://player.vimeo.com",
+    f"frame-src {_FRAMES}",
     "worker-src 'self' blob:",
     "font-src 'self' data:",
     "frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://*.telegram.org",
@@ -33,7 +37,7 @@ CSP = "; ".join([
 ])
 
 # The YouTube / Vimeo embeds need fullscreen (and autoplay / PiP) delegated to them, or their own fullscreen button does nothing.
-_EMBEDS = '"https://www.youtube-nocookie.com" "https://player.vimeo.com"'
+_EMBEDS = " ".join(f'"{o}"' for o in ["https://www.youtube-nocookie.com", "https://player.vimeo.com", *_hd.embed_origins()])
 PERMISSIONS_POLICY = ", ".join(f"{f}=(self {_EMBEDS})" for f in ("autoplay", "fullscreen", "picture-in-picture"))
 
 
@@ -74,7 +78,7 @@ app.include_router(admin_ads.router)
 # Ad SDKs load scripts/frames from rotating third-party domains, so the Mini App page gets a wider CSP, but only
 # while ads are switched on in the admin panel. /admin and the API keep the strict policy.
 CSP_ADS = CSP.replace("script-src 'self' https://telegram.org", "script-src 'self' 'unsafe-inline' https:") \
-             .replace("frame-src https://www.youtube-nocookie.com https://player.vimeo.com", "frame-src https:") \
+             .replace(f"frame-src {_FRAMES}", "frame-src https:") \
              .replace("style-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https:")
 
 

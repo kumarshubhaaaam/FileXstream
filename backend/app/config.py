@@ -68,6 +68,19 @@ class Settings:
     savefiles_field_thumb: str = os.getenv("SAVEFILES_FIELD_THUMB", "player_img")
     savefiles_field_duration: str = os.getenv("SAVEFILES_FIELD_DURATION", "file_length")
 
+    # HDPlay4u. Disabled until the operator pastes the official embed template and/or API details provided by
+    # HDPlay4u under their authorization. Placeholders: {imdb} {season} {episode}. Nothing is guessed or bypassed.
+    hdplay4u_hosts: list[str] = field(default_factory=lambda: _list("HDPLAY4U_HOSTS") or ["hdplay4u.com", "www.hdplay4u.com"])
+    hdplay4u_embed_movie: str = _clean(os.getenv("HDPLAY4U_EMBED_MOVIE", ""))
+    hdplay4u_embed_episode: str = _clean(os.getenv("HDPLAY4U_EMBED_EPISODE", ""))
+    hdplay4u_embed_check: bool = _bool("HDPLAY4U_EMBED_CHECK", True)  # 1 KB probe: a 404/410 embed = unavailable, no credit
+    hdplay4u_api_base: str = _clean(os.getenv("HDPLAY4U_API_BASE", "")).rstrip("/")
+    hdplay4u_api_key: str = os.getenv("HDPLAY4U_API_KEY", "").strip()
+    hdplay4u_key_header: str = _clean(os.getenv("HDPLAY4U_KEY_HEADER", "")) or "X-API-Key"
+    hdplay4u_api_movie: str = _clean(os.getenv("HDPLAY4U_API_MOVIE", "")) or "/movie/{imdb}"
+    hdplay4u_api_episode: str = _clean(os.getenv("HDPLAY4U_API_EPISODE", "")) or "/tv/{imdb}/{season}/{episode}"
+    hdplay4u_prefer: str = "mp4" if _clean(os.getenv("HDPLAY4U_PREFER", "")).lower() == "mp4" else "hls"
+
     # Mega: the browser streams + decrypts directly from Mega (fast, no server bandwidth). This server-side relay is only
     # a fallback for clients without service workers (e.g. iOS Telegram). Set MEGA_PROXY=false to turn it off.
     mega_proxy: bool = _bool("MEGA_PROXY", True)

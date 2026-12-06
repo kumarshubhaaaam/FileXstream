@@ -136,7 +136,7 @@ async def resolve_link(body: ResolveIn, user: dict = Depends(current_user)):
     try:
         pb = await resolve(url, s["providers"])
     except ResolveError as e:
-        await db.failures.insert_one({"tg_id": user["tg_id"], "url": url, "provider": "", "stage": "resolve",
+        await db.failures.insert_one({"tg_id": user["tg_id"], "url": url, "provider": e.provider, "stage": "resolve",
                                       "code": e.code, "error": str(e), "created_at": time.time()})
         raise HTTPException(422, {"message": str(e), "code": e.code})
     out = pb.dict()

@@ -20,6 +20,7 @@ PROVIDERS = {
     "mega": "Mega",
     "youtube": "YouTube",
     "vimeo": "Vimeo",
+    "hdplay4u": "HDPlay4u",
 }
 
 MIME_MAP = {
@@ -35,9 +36,10 @@ EXT_MAP = {".mp4": ("mp4", "native"), ".m4v": ("mp4", "native"), ".webm": ("webm
 
 
 class ResolveError(Exception):
-    def __init__(self, message: str, code: str = "unsupported"):
+    def __init__(self, message: str, code: str = "unsupported", provider: str = ""):
         super().__init__(message)
         self.code = code
+        self.provider = provider  # lets failure stats be attributed to the provider that failed
 
 
 @dataclass
@@ -80,6 +82,8 @@ def detect_provider(url: str) -> str | None:
         return "mega"
     if host in settings.savefiles_hosts:
         return "savefiles"
+    if host in (h.lower() for h in settings.hdplay4u_hosts):
+        return "hdplay4u"
     if host in ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"):
         return "youtube"
     if host in ("vimeo.com", "www.vimeo.com", "player.vimeo.com"):
@@ -151,6 +155,16 @@ async def _savefiles(url: str) -> Playback:
         return await savefiles.resolve_playback(url)
     except SFError as e:
         raise ResolveError(e.message, e.code)
+
+
+async def _hdplay4u(url: str) -> Playback:
+    from . import hdplay4u
+    from .hdplay4u_core import HDError
+
+    try:
+        return await hdplay4u.resolve_playback(url)
+    except HDError as e:
+        raise ResolveError(e.message, e.code, "hdplay4u")
 
 
 async def _mega_folder(url: str) -> Playback:
@@ -232,6 +246,10 @@ async def resolve(url: str, enabled: dict[str, bool]) -> Playback:
     if provider == "savefiles":
         check("savefiles")
         return await _savefiles(url)
+
+    if provider == "hdplay4u":
+        check("hdplay4u")
+        return await _hdplay4u(url)
 
     if provider == "mega":
         check("mega")
