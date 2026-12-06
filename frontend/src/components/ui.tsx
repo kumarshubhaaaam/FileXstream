@@ -1,6 +1,8 @@
 import { Clapperboard, Play } from "lucide-react";
 import type { ReactNode } from "react";
 import { fmtTime, hostOf, PROVIDER_LABEL, timeAgo } from "../lib/format";
+
+const subOf = (v: VideoItem) => (v.url.startsWith("fx://") ? (PROVIDER_LABEL[v.provider] ?? "Title") : hostOf(v.url));
 import type { VideoItem } from "../lib/types";
 
 export function Thumb({ v, showProgress }: { v: VideoItem; showProgress?: boolean }) {
@@ -20,7 +22,7 @@ export function VideoCard({ v, onOpen, showProgress }: { v: VideoItem; onOpen: (
     <button className="card" onClick={() => onOpen(v)}>
       <Thumb v={v} showProgress={showProgress} />
       <div className="t clamp2">{v.title || hostOf(v.url)}</div>
-      <div className="meta trunc">{hostOf(v.url)}{v.updated_at ? ` · ${timeAgo(v.updated_at)}` : ""}</div>
+      <div className="meta trunc">{subOf(v)}{v.updated_at ? ` · ${timeAgo(v.updated_at)}` : ""}</div>
     </button>
   );
 }
@@ -32,7 +34,7 @@ export function VideoRow({ v, onOpen, action, showProgress }: { v: VideoItem; on
         <div style={{ width: 124, flex: "none" }}><Thumb v={v} showProgress={showProgress} /></div>
         <div className="body" style={{ textAlign: "left" }}>
           <div className="t clamp2">{v.title || hostOf(v.url)}</div>
-          <div className="meta trunc" style={{ marginTop: 3 }}>{hostOf(v.url)}</div>
+          <div className="meta trunc" style={{ marginTop: 3 }}>{subOf(v)}</div>
           <div className="meta">{timeAgo(v.updated_at ?? v.saved_at)}</div>
         </div>
       </button>

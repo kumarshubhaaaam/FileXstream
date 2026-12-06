@@ -1,0 +1,148 @@
+"""Admin API for Popular Movies & Series: section switches, counts, featured titles, add / remove / reorder, updates."""
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from . import catalog, catalog_core as cc
+from .config import settings
+from .security import admin_required, rate_limit
+from .settings_store import get_settings
+
+router = APIRouter(prefix="/api/admin/catalog")
+auth = [Depends(admin_required)]
+
+
+def _kind(kind: str) -> str:
+    if kind not in cc.KINDS:
+        raise HTTPException(404, "Unknown kind")
+    return kind
+
+
+def _http(e: cc.CatalogError) -> HTTPException:
+    return HTTPException(400 if e.code == "not_found" else 502, e.message)
+
+
+@router.get("", dependencies=auth)
+async def overview():
+    s = cc.norm_settings((await get_settings(fresh=True)).get("discover"))
+    out = {"img_base": settings.tmdb_image_base, "configured": catalog.configured(), "imdb_ratings": catalog.imdb_ratings_enabled(), "settings": s,
+           "movie": None, "tv": None, "featured": []}
+    if catalog.configured():
+        for k in cc.KINDS:
+            out[k] = await catalog.admin_view(k)
+        for f in s["featured"]:
+            it = await catalog.title_slim(f["kind"], f["id"])
+            if it:
+                out["featured"].append(cc.card(it))
+    return out
+
+
+class SettingsIn(BaseModel):
+    movies_enabled: bool | None = None
+    series_enabled: bool | None = None
+    movies_count: int | None = Field(None, ge=1, le=cc.MAX_COUNT)
+    series_count: int | None = Field(None, ge=1, le=cc.MAX_COUNT)
+    auto_update: bool | None = None
+    update_hours: int | None = Field(None, ge=1, le=168)
+    featured_enabled: bool | None = None
+
+
+@router.put("/settings", dependencies=auth)
+async def update(b: SettingsIn):
+    patch = b.model_dump(exclude_none=True)
+    await catalog.save_discover(lambda cur: cur.update(patch))
+    return {"ok": True}
+
+
+class RefreshIn(BaseModel):
+    kind: str = Field("all", pattern="^(all|movie|tv)$")
+
+
+@router.post("/refresh", dependencies=[*auth, rate_limit("catalog-refresh", 6)])
+async def refresh(b: RefreshIn):
+    """Manual catalog update: re-read the popular list(s) from TMDB now."""
+    if not catalog.configured():
+        raise HTTPException(400, "Set TMDB_API_KEY (or TMDB_ACCESS_TOKEN) first")
+    done, errors = [], []
+    for k in (cc.KINDS if b.kind == "all" else (b.kind,)):
+        try:
+            done.append(await catalog.refresh(k))
+        except cc.CatalogError as e:
+            errors.append(f"{cc.KIND_LABEL[k]}: {e.message}")
+    if errors and not done:
+        raise HTTPException(502, "; ".join(errors))
+    return {"refreshed": done, "errors": errors}
+
+
+@router.get("/search", dependencies=[*auth, rate_limit("catalog-search", 30)])
+async def search(kind: str, q: str = ""):
+    try:
+        return await catalog.search(_kind(kind), q)
+    except cc.CatalogError as e:
+        raise _http(e)
+
+
+class TitleIn(BaseModel):
+    id: int = Field(gt=0, lt=10**9)
+
+
+@router.post("/{kind}/add", dependencies=[*auth, rate_limit("catalog-edit", 60)])
+async def add(kind: str, b: TitleIn):
+    """Add a title (any TMDB title) to the top of the list. Verified against TMDB first."""
+    kind = _kind(kind)
+    try:
+        await catalog.detail(kind, b.id)
+    except cc.CatalogError as e:
+        raise _http(e)
+
+    def edit(cur: dict):
+        cur["order"][kind] = [b.id, *[i for i in cur["order"][kind] if i != b.id]]
+        cur["excluded"][kind] = [i for i in cur["excluded"][kind] if i != b.id]
+
+    await catalog.save_discover(edit)
+    return {"ok": True}
+
+
+@router.delete("/{kind}/{tid}", dependencies=[*auth, rate_limit("catalog-edit", 60)])
+async def remove(kind: str, tid: int):
+    """Hide a title from the section (it stays out after automatic updates until restored)."""
+    kind = _kind(kind)
+
+    def edit(cur: dict):
+        cur["order"][kind] = [i for i in cur["order"][kind] if i != tid]
+        cur["excluded"][kind] = [tid, *[i for i in cur["excluded"][kind] if i != tid]]
+        cur["featured"] = [f for f in cur["featured"] if not (f["kind"] == kind and f["id"] == tid)]
+
+    await catalog.save_discover(edit)
+    return {"ok": True}
+
+
+@router.post("/{kind}/{tid}/restore", dependencies=[*auth, rate_limit("catalog-edit", 60)])
+async def restore(kind: str, tid: int):
+    kind = _kind(kind)
+    await catalog.save_discover(lambda cur: cur["excluded"].__setitem__(kind, [i for i in cur["excluded"][kind] if i != tid]))
+    return {"ok": True}
+
+
+class OrderIn(BaseModel):
+    ids: list[int] = Field(max_length=cc.MAX_CURATED)
+
+
+@router.put("/{kind}/order", dependencies=[*auth, rate_limit("catalog-edit", 60)])
+async def reorder(kind: str, b: OrderIn):
+    """Set the exact order of the titles shown (an empty list returns the section to the automatic popularity order)."""
+    kind = _kind(kind)
+    await catalog.save_discover(lambda cur: cur["order"].__setitem__(kind, list(b.ids)))
+    return {"ok": True}
+
+
+class FeaturedIn(BaseModel):
+    items: list[dict] = Field(max_length=cc.MAX_FEATURED)
+
+
+@router.put("/featured", dependencies=[*auth, rate_limit("catalog-edit", 60)])
+async def featured(b: FeaturedIn):
+    for f in b.items:
+        if f.get("kind") not in cc.KINDS or not isinstance(f.get("id"), int):
+            raise HTTPException(422, "Each featured item needs a kind (movie|tv) and a numeric id")
+    await catalog.save_discover(lambda cur: cur.__setitem__("featured", b.items))
+    return {"ok": True}

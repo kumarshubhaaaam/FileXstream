@@ -157,11 +157,6 @@ img { display: block; max-width: 100%; }
 .switch[aria-checked="true"]::after { transform: translateX(18px); background: var(--on-accent); }
 select.sel { background: var(--surface-2); border: 0; border-radius: var(--r-s); padding: 7px 10px; font-size: 13.5px; font-weight: 500; }
 
-.platforms { display: flex; flex-wrap: wrap; gap: 8px; }
-.platform { display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 500; }
-.platform .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
-.platform.off { color: var(--text-2); }
-.platform.off .dot { background: var(--text-2); opacity: 0.5; }
 
 .notice { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-m); padding: 14px 16px; margin-bottom: 24px; }
 .notice b { font-weight: 600; display: block; margin-bottom: 2px; }

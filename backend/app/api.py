@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import ads_core
+from . import ads_core, catalog, catalog_core
 from .config import settings
 from .db import get_db
 from .providers import PROVIDERS, ResolveError, resolve
@@ -28,6 +28,13 @@ def _clean(doc: dict) -> dict:
 
 
 # ------------------------------------------------------------------ config / me
+def _discover_view(s: dict) -> dict:
+    """Which Popular sections the homepage shows (sections are off until TMDB is configured and the admin leaves them on)."""
+    d = catalog_core.norm_settings(s.get("discover"))
+    ok = catalog.configured()
+    return {"movies": ok and d["movies_enabled"], "series": ok and d["series_enabled"], "img_base": settings.tmdb_image_base}
+
+
 @router.get("/config", dependencies=[rate_limit("cfg", settings.rate_default)])
 async def public_config():
     s = await get_settings()
@@ -39,6 +46,7 @@ async def public_config():
         "providers": [{"id": k, "name": v, "enabled": s["providers"].get(k, True)} for k, v in PROVIDERS.items()],
         "announcements": [{"id": str(a["_id"]), "title": a["title"], "body": a["body"]} for a in ann],
         "ads": ads_core.public_view(s),
+        "discover": _discover_view(s),
     }
 
 

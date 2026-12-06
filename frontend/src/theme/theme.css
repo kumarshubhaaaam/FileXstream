@@ -1,3 +1,0 @@
-/* Single entry point for the File XStream theme. Import this once, after styles.css. */
-@import "./tokens.css";
-@import "./skin.css";

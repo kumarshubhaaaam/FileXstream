@@ -82,6 +82,17 @@ class Settings:
     hdplay4u_api_episode: str = _clean(os.getenv("HDPLAY4U_API_EPISODE", "")) or "/tv/{imdb}/{season}/{episode}"
     hdplay4u_prefer: str = "mp4" if _clean(os.getenv("HDPLAY4U_PREFER", "")).lower() == "mp4" else "hls"
 
+    # Discover (Popular Movies & Series). Metadata comes from TMDB's official API (free key, https://www.themoviedb.org/settings/api).
+    # Use either a v3 API key or a v4 read access token. IMDb ratings come from the OMDb API (optional key); without it the
+    # card shows the TMDB score and labels it as such, never as IMDb.
+    tmdb_api_key: str = _clean(os.getenv("TMDB_API_KEY", ""))
+    tmdb_access_token: str = _clean(os.getenv("TMDB_ACCESS_TOKEN", ""))
+    tmdb_api_base: str = (_clean(os.getenv("TMDB_API_BASE", "")) or "https://api.themoviedb.org/3").rstrip("/")
+    tmdb_image_base: str = (_clean(os.getenv("TMDB_IMAGE_BASE", "")) or "https://image.tmdb.org/t/p").rstrip("/")
+    tmdb_language: str = _clean(os.getenv("TMDB_LANGUAGE", "")) or "en-US"
+    omdb_api_key: str = _clean(os.getenv("OMDB_API_KEY", ""))
+    omdb_api_base: str = (_clean(os.getenv("OMDB_API_BASE", "")) or "https://www.omdbapi.com").rstrip("/")
+
     # Mega: the browser streams + decrypts directly from Mega (fast, no server bandwidth). This server-side relay is only
     # a fallback for clients without service workers (e.g. iOS Telegram). Set MEGA_PROXY=false to turn it off.
     mega_proxy: bool = _bool("MEGA_PROXY", True)

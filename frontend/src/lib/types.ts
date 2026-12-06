@@ -104,6 +104,78 @@ export interface AppConfig {
   providers: ProviderInfo[];
   announcements: { id: string; title: string; body: string }[];
   ads?: AdsConfig | null;
+  discover?: { movies: boolean; series: boolean; img_base: string }; // Popular sections switched on (admin + TMDB key)
 }
+
+// ---- Popular Movies & Series (metadata from TMDB; playback only through the authorized streaming source)
+export type MediaKind = "movie" | "tv";
+
+export interface MediaCard {
+  id: number;
+  kind: MediaKind;
+  title: string;
+  year: number;
+  poster: string;                       // TMDB image path, sized with img()
+  rating: number | null;
+  rating_src: "" | "imdb" | "tmdb";     // the score is only labelled IMDb when it really is the IMDb rating
+}
+
+export interface FeaturedCard extends MediaCard { backdrop: string; overview: string }
+export interface CatalogRail { items: MediaCard[]; total: number; updated_at: number }
+export interface HomeCatalog { configured: boolean; imdb: boolean; movies: CatalogRail | null; series: CatalogRail | null; featured: FeaturedCard[]; error: string }
+export interface CatalogPage { items: MediaCard[]; page: number; pages: number; total: number }
+
+export interface SeasonInfo { number: number; name: string; episodes: number; year: number; poster: string }
+export interface Progress { position: number; duration: number; finished: boolean; started: boolean }
+
+export interface Episode extends Progress {
+  number: number;
+  name: string;
+  overview: string;
+  still: string;
+  runtime: number;      // minutes, 0 = unknown
+  air_date: string;
+  aired: boolean;
+  url: string;          // playback link ("" when no authorized source)
+  playable: boolean;
+}
+
+export interface SeasonData { number: number; name: string; episodes: Episode[]; available: boolean; reason: string }
+
+export interface ResumePoint extends Progress { season: number; episode: number; after_finished: boolean; url: string }
+
+export interface TitleDetail {
+  id: number;
+  kind: MediaKind;
+  title: string;
+  tagline: string;
+  overview: string;
+  year: number;
+  date: string;
+  runtime: number;
+  genres: string[];
+  status: string;
+  poster: string;
+  backdrop: string;
+  rating: number | null;
+  rating_src: "" | "imdb" | "tmdb";
+  imdb_id: string;
+  seasons?: SeasonInfo[];
+  season_count?: number;
+  episode_count?: number;
+  img_base: string;
+  play: {
+    available: boolean;
+    reason: string;
+    url?: string;                       // movie
+    progress?: Progress;                // movie
+    start?: { season: number; episode: number; url: string } | null;   // series
+    resume?: ResumePoint | null;        // series
+  };
+}
+
+/** What the player needs to step through episodes (Next / Previous). */
+export interface EpisodeQueue { tvId: number; seriesTitle: string; seasons: SeasonInfo[]; season: number; episodes: Episode[]; poster: string }
+export interface PlayMeta { title: string; thumbnail: string }
 
 export const DEFAULT_PREFS: Prefs = { theme: "auto", quality: "auto", speed: 1, autoplay: true };

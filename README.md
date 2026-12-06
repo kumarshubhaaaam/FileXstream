@@ -81,6 +81,24 @@ A series link without season and episode, a missing IMDb ID, or an out-of-range 
 
 Tests: `backend/tests/test_hdplay4u_core.py` (link parsing, API parsing) and `test_hdplay4u_flow.py` (gating, errors, embed/API paths).
 
+## 2d. Popular Movies & Series
+
+The homepage shows **Popular Movies** and **Popular Series** rails (up to 50 each, "See all" opens the full list with infinite scroll). Tapping a title opens its page: poster, description, genres, runtime, rating, **Watch Now** and **Save**. Series add a season selector and an episode list (thumbnail, number, title, duration, air date, per-episode progress), **Resume / Next** on the main button, and Previous / Next episode inside the player.
+
+**Metadata** comes from TMDB's official API. Set `TMDB_API_KEY` (or `TMDB_ACCESS_TOKEN`) in `.env`; without it the sections stay hidden. IMDb ratings need an optional `OMDB_API_KEY`; without it each card shows the TMDB score and says "TMDB" (a score is never labelled IMDb unless it is). The TMDB attribution line is in Profile, as TMDB's terms require.
+
+**Playback is only enabled through the authorized source** (section 2c). A title is playable when HDPlay4u is switched on in Admin -> Providers and has an embed/API configured for that kind: episodes work with the shipped series embed template, **movies need `HDPLAY4U_EMBED_MOVIE`** (or the API). Otherwise Watch Now is disabled and says why. Episodes that have not aired yet are disabled. Watch buttons use the existing `/api/resolve`, so credits, ads, blocklists and History behave exactly as for a pasted link.
+
+**Progress.** Episode state comes from the existing watch history. Players that report a position (HLS/MP4 from the HDPlay4u API) show a progress bar and "x left". HDPlay4u's embed cannot report a position, so embedded episodes show "Started", and Resume goes to the last episode you opened (or the next one, if it was finished).
+
+**Performance.** Everything is cached in MongoDB (`catalog`, `catalog_titles`, `catalog_seasons`): users never call TMDB. Popular lists refresh every 24 h (admin: 1-168 h) in the single app process; titles 1-7 days, seasons 24 h, IMDb ratings 7 days. Cache rows expire on their own after 60 days. Posters and thumbnails are lazy-loaded at the right TMDB size; the homepage is one small request.
+
+**Admin -> Movies & Series.** Switch each section on/off, set how many titles show (1-100), automatic update on/off and interval, **Update now**, search TMDB and **add** a title (goes to the top), **remove** (stays hidden after updates, can be restored), **reorder** with the arrows / Top, **feature** up to 6 titles (a row above the Popular sections), and **Reset** to return to automatic popularity order.
+
+**Saved.** Saving a movie or series keeps the title (not a stream) in Saved; opening it from there goes to its page. The homepage no longer shows Saved or Recently Watched: they live in their tabs. Continue Watching stays, with one card per series.
+
+Tests: run each file on its own, e.g. `cd backend && for f in tests/test_*.py; do python -m unittest $f; done` (some older files stub shared modules differently, so `unittest discover` in one process reports five unrelated `test_tads_flow` errors that also occur on the original project).
+
 ## 2a. Mega
 
 Paste a `https://mega.nz/file/<id>#<key>` link (also `mega.io`, `mega.co.nz`, legacy `#!id!key`) and it plays in the same player, with the same theme and controls.

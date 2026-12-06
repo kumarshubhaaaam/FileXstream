@@ -1,0 +1,85 @@
+/* Popular Movies & Series. Theme variables only (styles.css), so light/dark and the existing look carry over. */
+
+/* ---- lazy images: the container is the skeleton, the image fades in on top */
+.lz { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.25s ease; }
+.lz.in { opacity: 1; }
+
+/* ---- poster cards */
+.pcard { width: 112px; flex: none; scroll-snap-align: start; text-align: left; transition: transform 0.15s; }
+.pcard:active { transform: scale(0.98); }
+.pcard .t { margin-top: 8px; font-weight: 600; font-size: 13.5px; letter-spacing: -0.012em; line-height: 1.3; }
+.pcard .meta { margin-top: 1px; font-size: 12px; }
+.poster { position: relative; aspect-ratio: 2 / 3; border-radius: var(--r-m); background: var(--surface-2); overflow: hidden; border: 1px solid var(--line); display: grid; place-items: center; color: var(--text-2); }
+.poster.skel { border-radius: var(--r-m); }
+.poster .ph { opacity: 0.5; }
+.poster .kind, .rate { background: rgba(12, 12, 14, 0.78); color: #f5f5f7; font-size: 10.5px; font-weight: 500; padding: 2px 6px; border-radius: 5px; letter-spacing: 0.02em; line-height: 1.35; }
+.rate { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.poster .kind, .poster .rate { position: absolute; left: 6px; }
+.poster .kind { top: 6px; }
+.poster .rate { bottom: 6px; }
+
+/* ---- sections on the home screen */
+.home .topbar { margin-bottom: 20px; }
+.home .hero { margin-bottom: 0; }
+.home .hero .h-hero { font-size: 28px; }
+.home .field { margin-top: 16px; height: 48px; }
+.home .section { margin-top: 28px; }
+.home .section-head { margin-bottom: 12px; }
+.home .notice { margin-bottom: 16px; }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 12px; }
+.pgrid .pcard { width: auto; }
+
+/* ---- featured */
+.feat-card { width: min(236px, 66vw); flex: none; scroll-snap-align: start; text-align: left; transition: transform 0.15s; }
+.feat-card:active { transform: scale(0.98); }
+.feat-img { position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-m); overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); }
+.feat-card .t { margin-top: 9px; font-weight: 600; font-size: 14.5px; letter-spacing: -0.012em; }
+.feat-card .meta { margin-top: 1px; display: flex; gap: 8px; align-items: center; }
+.feat-card .rate { margin-left: auto; }
+
+/* ---- full-screen layers (See all, title) */
+.layer { position: fixed; inset: 0; background: var(--bg); color: var(--text); overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; animation: enter 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.layer.browse { z-index: 38; }
+.layer.title { z-index: 42; }
+.layer-in { max-width: 640px; margin: 0 auto; padding: calc(var(--sat) + 10px) 20px calc(var(--sab) + 32px); }
+.layer-head { display: flex; align-items: center; gap: 6px; margin-bottom: 16px; }
+.layer-head .icon-btn { margin-left: -10px; flex: none; }
+.layer-head .h-title { font-size: 21px; min-width: 0; }
+.more { display: flex; justify-content: center; padding: 22px 0 6px; min-height: 60px; }
+.spin { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--surface-2); border-top-color: var(--text-2); animation: spin 0.8s linear infinite; }
+
+/* ---- title page */
+.ti-hero { position: relative; margin: calc(var(--sat) * -1 - 10px) -20px 0; aspect-ratio: 16 / 9; background: var(--surface-2); overflow: hidden; }
+.ti-hero::after { content: ""; position: absolute; inset: auto 0 0 0; height: 45%; background: linear-gradient(to top, var(--bg), transparent); pointer-events: none; }
+.ti-back { position: absolute; z-index: 3; left: 6px; top: calc(var(--sat) + 8px); width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: rgba(12, 12, 14, 0.62); color: #f5f5f7; }
+.ti-head { position: relative; z-index: 2; display: flex; gap: 14px; align-items: flex-end; margin-top: -54px; }
+.ti-poster { width: 104px; flex: none; }
+.ti-head .h-title { font-size: 22px; line-height: 1.2; }
+.ti-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; color: var(--text-2); font-size: 13px; }
+.ti-sub .rate { position: static; background: var(--surface-2); color: var(--text); }
+.ti-genres { margin-top: 14px; color: var(--text-2); font-size: 13px; }
+.ti-actions { display: flex; gap: 10px; margin-top: 16px; }
+.ti-actions .btn { margin-top: 0; flex: 1; }
+.ti-actions .btn.save { flex: none; width: 48px; padding: 0; }
+.ti-note { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+.ti-over { margin-top: 18px; color: var(--text-2); font-size: 14.5px; line-height: 1.55; }
+.ti-over.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ti-tag { margin-top: 12px; font-style: italic; color: var(--text-2); font-size: 13.5px; }
+
+/* ---- seasons + episodes */
+.ep-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 26px 0 6px; }
+.ep-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 8px; margin: 0 -8px; width: calc(100% + 16px); text-align: left; border-radius: var(--r-m); transition: background 0.15s; }
+.ep-row:active:not(:disabled) { background: var(--surface); }
+.ep-row:disabled { cursor: default; }
+.ep-row.dim { opacity: 0.55; }
+.ep-row.now { background: var(--surface); }
+.ep-th { position: relative; width: 124px; flex: none; aspect-ratio: 16 / 9; border-radius: var(--r-s); overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); display: grid; place-items: center; color: var(--text-2); }
+.ep-th .badge { position: absolute; right: 6px; bottom: 6px; background: rgba(12, 12, 14, 0.78); color: #f5f5f7; font-size: 10.5px; font-weight: 500; padding: 1px 5px; border-radius: 4px; font-variant-numeric: tabular-nums; z-index: 1; }
+.ep-th .progress { z-index: 1; }
+.ep-body { flex: 1; min-width: 0; }
+.ep-body .t { font-weight: 600; font-size: 14px; letter-spacing: -0.01em; line-height: 1.35; }
+.ep-body .meta { margin-top: 2px; }
+.ep-body .ov { margin-top: 4px; font-size: 12.5px; color: var(--text-2); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ep-state { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font-weight: 500; }
+@media (max-width: 380px) { .ep-th { width: 108px; } }
+@media (min-width: 700px) { .pcard { width: 136px; } .ti-poster { width: 128px; } }

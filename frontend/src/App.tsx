@@ -4,16 +4,18 @@ import Logo from "./components/Logo";
 import { Sheet } from "./components/ui";
 import { api, ApiError } from "./lib/api";
 import { preloadAds, unlockWithAd } from "./lib/ads";
-import { fmtWait } from "./lib/format";
+import { epCode, fmtWait, img, parseTitleLink, titleLink } from "./lib/format";
 import { prepareMega, prepareMegaItem } from "./lib/mega";
 import { tg } from "./lib/tg";
-import { DEFAULT_PREFS, type AdStatus, type AppConfig, type Me, type Playback, type PlaylistItem, type Prefs, type VideoItem } from "./lib/types";
+import { DEFAULT_PREFS, type AdStatus, type AppConfig, type EpisodeQueue, type HomeCatalog, type MediaCard, type MediaKind, type Me, type PlayMeta, type Playback, type PlaylistItem, type Prefs, type TitleDetail, type VideoItem } from "./lib/types";
 import ImageViewer from "./player/ImageViewer";
 import Player from "./player/Player";
+import Browse from "./screens/Browse";
 import Home from "./screens/Home";
 import { HistoryScreen, SavedScreen } from "./screens/Lists";
 import Playlist from "./screens/Playlist";
 import Profile from "./screens/Profile";
+import Title from "./screens/Title";
 
 type Tab = "home" | "history" | "saved" | "profile";
 const TABS: { id: Tab; label: string; icon: typeof HomeIcon }[] = [
@@ -26,8 +28,7 @@ const TABS: { id: Tab; label: string; icon: typeof HomeIcon }[] = [
 function applyTheme(pref: Prefs["theme"]) {
   const mode = pref === "auto" ? tg.colorScheme : pref;
   document.documentElement.dataset.theme = mode;
-  // chrome colour comes from the theme token so Telegram's header and bottom bar always match the app background
-  tg.setChrome(getComputedStyle(document.documentElement).getPropertyValue("--chrome-bg").trim() || (mode === "dark" ? "#000000" : "#f5f5f6"));
+  tg.setChrome(mode === "dark" ? "#0c0c0e" : "#f5f5f7");
 }
 
 export default function App() {
@@ -45,6 +46,13 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState("");
   const [fatal, setFatal] = useState("");
   const [credits, setCredits] = useState(0);
+  const [catalog, setCatalog] = useState<HomeCatalog | null>(null);   // Popular Movies & Series (homepage)
+  const [catalogError, setCatalogError] = useState("");
+  const [browse, setBrowse] = useState<MediaKind | null>(null);          // "See all" list
+  const [title, setTitle] = useState<{ kind: MediaKind; id: number } | null>(null); // open movie / series page
+  const [epq, setEpq] = useState<EpisodeQueue | null>(null);             // episodes around the one playing (Next / Previous)
+  const [tick, setTick] = useState(0);                                   // bumps when the player closes: progress is re-read
+  const gateMeta = useRef<PlayMeta | undefined>(undefined);
   const [gate, setGate] = useState<string | null>(null); // link waiting for an ad ("" = opened from the banner)
   const [unlocking, setUnlocking] = useState(false);
   const [adStatus, setAdStatus] = useState<AdStatus | null>(null); // ads left today (rotation cap)
@@ -66,6 +74,11 @@ export default function App() {
     }
   }, []);
 
+  const loadCatalog = useCallback(async () => {
+    setCatalogError("");
+    try { setCatalog(await api.discoverHome()); } catch (e) { setCatalogError(e instanceof ApiError ? e.message : "Movies and series couldn't be loaded."); }
+  }, []);
+
   // boot
   useEffect(() => {
     tg.ready();
@@ -77,6 +90,7 @@ export default function App() {
         if (cfg.ads) api.adStatus().then(setAdStatus).catch(() => {});
         applyTheme(user.prefs?.theme ?? "auto");
         loadLists();
+        if (cfg.discover?.movies || cfg.discover?.series) void loadCatalog();
       } catch (e) {
         setFatal(e instanceof ApiError ? e.message : "Couldn't reach File XStream. Please try again.");
       }
@@ -94,8 +108,8 @@ export default function App() {
 
   // Telegram back button: player -> image viewer -> folder playlist -> home
   useEffect(() => {
-    tg.onBack(playback ? () => setPlayback(null) : viewer !== null ? () => setViewer(null) : playlist ? () => setPlaylist(null) : null);
-  }, [playback, viewer, playlist]);
+    tg.onBack(playback ? () => setPlayback(null) : viewer !== null ? () => setViewer(null) : title ? closeTitle : browse ? () => setBrowse(null) : playlist ? () => setPlaylist(null) : null);
+  }, [playback, viewer, playlist, title, browse]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const perAd = config?.ads?.videos_per_ad ?? 0;
   const adsUsedUp = !!config?.ads && adStatus !== null && adStatus.left <= 0; // today's ad limit is reached
@@ -119,12 +133,14 @@ export default function App() {
     } else void playVideo(pl, it);
   }, [playVideo]);
 
-  const stream = useCallback(async (url: string, skipGate = false) => {
+  // `meta` (from the Movies & Series pages / History) only replaces the title and thumbnail shown and saved for the play
+  const stream = useCallback(async (url: string, skipGate = false, meta?: PlayMeta) => {
     const ads = configRef.current?.ads;
-    if (ads && !skipGate && creditsRef.current <= 0) { setGate(url); return; } // no free videos left: offer the ad button
+    if (ads && !skipGate && creditsRef.current <= 0) { gateMeta.current = meta; setGate(url); return; } // no free videos left: offer the ad button
     setBusy(true);
     try {
       let pb = await api.resolve(url);
+      if (meta && pb.kind !== "playlist") pb = { ...pb, title: meta.title || pb.title, thumbnail: meta.thumbnail || pb.thumbnail };
       if (pb.credits !== undefined) setCredits(pb.credits);
       if (pb.kind === "playlist") { // Mega folder: show the playlist; every file in it plays without another credit
         setPlaylist(pb); setViewer(null);
@@ -140,7 +156,7 @@ export default function App() {
       if (ads && pb.credits !== undefined && pb.credits > 0) toast(`${pb.credits} more video${pb.credits === 1 ? "" : "s"} free`);
     } catch (e) {
       tg.haptic("error");
-      if (e instanceof ApiError && e.code === "ad_required") { setCredits(0); setGate(url); }
+      if (e instanceof ApiError && e.code === "ad_required") { setCredits(0); gateMeta.current = meta; setGate(url); }
       else toast(e instanceof ApiError ? e.message : "Something went wrong");
     } finally { setBusy(false); }
   }, [toast, openFolderItem]);
@@ -160,7 +176,7 @@ export default function App() {
       const pending = gate;
       setGate(null);
       creditsRef.current = r.credits; // so the pending video is not gated again before React re-renders
-      if (pending) stream(pending, true);
+      if (pending) stream(pending, true, gateMeta.current);
     } else tg.haptic("error");
   };
 
@@ -168,7 +184,28 @@ export default function App() {
   const handed = useRef(false);
   useEffect(() => { if (initialUrl && me && !handed.current) { handed.current = true; stream(initialUrl); } }, [initialUrl, me, stream]);
 
-  const openItem = (v: VideoItem) => stream(v.url);
+  const openItem = (v: VideoItem) => {
+    const t = parseTitleLink(v.url);
+    if (t) { setTitle({ kind: t[0], id: t[1] }); return; }              // a saved movie / series opens its page
+    // a movie / episode keeps the title and picture it was given on its page
+    stream(v.url, false, v.provider === "hdplay4u" && v.title ? { title: v.title, thumbnail: v.thumbnail } : undefined);
+  };
+  const openCard = (c: Pick<MediaCard, "kind" | "id">) => { tg.haptic("light"); setTitle({ kind: c.kind, id: c.id }); };
+  const closeTitle = () => { setTitle(null); setEpq(null); };
+  const playFromTitle = (url: string, meta: PlayMeta, queue?: EpisodeQueue) => { setEpq(queue ?? null); void stream(url, false, meta); };
+
+  const titleSaved = (kind: string, id: number) => !!saved?.some((x) => x.url === titleLink(kind, id));
+  const toggleTitleSave = async (d: TitleDetail) => {
+    tg.haptic("light");
+    const url = titleLink(d.kind, d.id), cur = saved?.find((x) => x.url === url);
+    try {
+      if (cur) { await api.unsave(cur.key); setSaved((s) => (s ?? []).filter((x) => x.key !== cur.key)); toast("Removed from Saved"); }
+      else {
+        await api.save({ url, title: d.title, thumbnail: img(d.img_base, d.backdrop || d.poster, d.backdrop ? "w300" : "w342"), provider: d.kind, duration: 0 });
+        setSaved(await api.saved()); toast("Saved");
+      }
+    } catch { toast("Couldn't update Saved"); }
+  };
 
   const onProgress = useCallback((position: number, duration: number) => {
     if (!playback) return;
@@ -180,7 +217,33 @@ export default function App() {
     if (playback?.kind === "embed") api.progress({ url: playback.source_url, title: playback.title, thumbnail: playback.thumbnail, provider: playback.provider, position: 0, duration: playback.duration }).catch(() => {});
   }, [playback]);
 
-  const closePlayer = () => { setPlayback(null); loadLists(); };
+  const closePlayer = () => { setPlayback(null); loadLists(); setTick((n) => n + 1); };
+
+  // Next / Previous episode: neighbours in the season, then the adjacent season (loaded on demand)
+  const epIdx = epq && playback ? epq.episodes.findIndex((e) => e.url === playback.source_url) : -1;
+  const realSeasons = (epq?.seasons ?? []).filter((x) => x.number > 0);
+  const sIdx = epq ? realSeasons.findIndex((x) => x.number === epq.season) : -1;
+  const hasEp = (dir: 1 | -1) => {
+    if (!epq || epIdx < 0) return false;
+    if (epq.episodes[epIdx + dir]) return !!epq.episodes[epIdx + dir].playable;
+    return sIdx >= 0 && !!realSeasons[sIdx + dir];
+  };
+  const goEpisode = async (dir: 1 | -1) => {
+    if (!epq || epIdx < 0 || busy) return;
+    let q = epq, target = q.episodes[epIdx + dir];
+    if (!target) {
+      const ns = realSeasons[sIdx + dir];
+      if (!ns) return;
+      setBusy(true);
+      try { const sd = await api.discoverSeason(q.tvId, ns.number); q = { ...q, season: ns.number, episodes: sd.episodes }; target = dir > 0 ? sd.episodes[0] : sd.episodes[sd.episodes.length - 1]; }
+      catch (e) { toast(e instanceof ApiError ? e.message : "Couldn't load the next season"); return; }
+      finally { setBusy(false); }
+    }
+    if (!target || !target.playable) return toast(target && !target.aired ? "That episode hasn't aired yet" : "That episode isn't available");
+    setEpq(q);
+    await stream(target.url, false, { title: `${q.seriesTitle} · ${epCode(q.season, target.number)}${target.name ? ` · ${target.name}` : ""}`,
+      thumbnail: img(configRef.current?.discover?.img_base ?? "", target.still, "w300") });
+  };
 
   // previous / next video of the opened folder, while one of its videos is playing
   const queue = (playlist?.items ?? []).filter((x) => x.type === "video");
@@ -214,7 +277,7 @@ export default function App() {
   return (
     <div className="app">
       <main className="scroll" key={tab}>
-        {tab === "home" && <Home me={me} config={config} credits={credits} unlocking={unlocking} adStatus={adStatus} onUnlock={unlock} history={history} saved={saved} initialUrl={initialUrl} busy={busy} onStream={stream} onOpen={openItem} goto={setTab} toast={toast} />}
+        {tab === "home" && <Home me={me} config={config} credits={credits} unlocking={unlocking} adStatus={adStatus} onUnlock={unlock} history={history} catalog={catalog} catalogError={catalogError} onRetryCatalog={loadCatalog} initialUrl={initialUrl} busy={busy} onStream={(u) => stream(u)} onOpen={openItem} onOpenTitle={openCard} onSeeAll={setBrowse} goto={setTab} toast={toast} />}
         {tab === "history" && <HistoryScreen items={history} onOpen={openItem} onClear={clearHistory}
           onRemove={async (v) => { setHistory((h) => (h ?? []).filter((x) => x.key !== v.key)); api.removeHistory(v.key).catch(() => {}); }} />}
         {tab === "saved" && <SavedScreen items={saved} onOpen={openItem}
@@ -230,6 +293,11 @@ export default function App() {
         ))}
       </nav>
 
+      {browse && <Browse kind={browse} base={config?.discover?.img_base ?? ""} onOpen={openCard} onClose={() => setBrowse(null)} />}
+      {title && (
+        <Title key={`${title.kind}${title.id}`} kind={title.kind} id={title.id} tick={tick} nowUrl={playback?.source_url} saved={titleSaved(title.kind, title.id)}
+          onToggleSave={toggleTitleSave} onPlay={playFromTitle} onClose={closeTitle} />
+      )}
       {playlist && (
         <Playlist pl={playlist} nowKey={playback?.key} busyId={prepId} onPlay={(it) => openFolderItem(playlist, it)}
           onPlayAll={() => { const f = queue.find((x) => !x.finished) ?? queue[0]; if (f) void playVideo(playlist, f); }}
@@ -240,9 +308,11 @@ export default function App() {
       )}
       {playback && (
         <Player key={playback.key + playback.src} pb={playback} prefs={prefs} saved={isSaved} onToggleSave={toggleSave} onClose={closePlayer}
-          onPrev={hasPrev ? () => goQueue(-1) : undefined} onNext={hasNext ? () => goQueue(1) : undefined}
-          onEnded={hasNext && prefs.autoplay ? () => goQueue(1) : undefined}
-          queueLabel={qi >= 0 && queue.length > 1 ? `${qi + 1} / ${queue.length}` : undefined}
+          onPrev={epIdx >= 0 ? (hasEp(-1) ? () => void goEpisode(-1) : undefined) : hasPrev ? () => goQueue(-1) : undefined}
+          onNext={epIdx >= 0 ? (hasEp(1) ? () => void goEpisode(1) : undefined) : hasNext ? () => goQueue(1) : undefined}
+          onEnded={epIdx >= 0 ? (hasEp(1) && prefs.autoplay ? () => void goEpisode(1) : undefined) : hasNext && prefs.autoplay ? () => goQueue(1) : undefined}
+          queueLabel={epIdx >= 0 && epq ? `${epCode(epq.season, epq.episodes[epIdx].number)} · ${epIdx + 1} / ${epq.episodes.length}` : qi >= 0 && queue.length > 1 ? `${qi + 1} / ${queue.length}` : undefined}
+          episodeNav={epIdx >= 0}
           onProgress={onProgress}
           onFail={(error) => api.failure({ url: playback.source_url, provider: playback.provider, error }).catch(() => {})}
           onReport={(reason) => { api.reportContent({ url: playback.source_url, title: playback.title, reason, note: "" }).then(() => toast("Thanks, we'll review it")).catch(() => toast("Couldn't send report")); }} />

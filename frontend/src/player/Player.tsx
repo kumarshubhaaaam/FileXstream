@@ -23,6 +23,7 @@ interface Props {
   onNext?: () => void;
   onEnded?: () => void;
   queueLabel?: string;
+  episodeNav?: boolean; // series episode: show Previous / Next episode buttons (embedded players have no controls of ours)
 }
 
 interface Level { index: number; label: string }
@@ -34,7 +35,7 @@ const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const REASONS: [string, string][] = [["illegal", "Illegal content"], ["adult", "Adult / not age-appropriate"], ["copyright", "Copyright"], ["harmful", "Harmful or abusive"], ["other", "Something else"]];
 
-export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProgress, onFail, onReport, onPrev, onNext, onEnded, queueLabel }: Props) {
+export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProgress, onFail, onReport, onPrev, onNext, onEnded, queueLabel, episodeNav }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<any>(null);
@@ -385,6 +386,12 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
     <div className="p-below">
       <div className="h clamp2">{title}</div>
       <div className="meta" style={{ marginTop: 4 }}>{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{dur ? ` · ${fmtTime(dur)}` : ""}</div>
+      {isEmbed && episodeNav && (onPrev || onNext) && (
+        <div className="p-actions">
+          <button className="btn ghost sm" disabled={!onPrev} onClick={() => { tg.haptic("light"); onPrev?.(); }}><SkipBack size={16} strokeWidth={1.75} fill="currentColor" />Previous</button>
+          <button className="btn ghost sm" disabled={!onNext} onClick={() => { tg.haptic("light"); onNext?.(); }}>Next episode<SkipForward size={16} strokeWidth={1.75} fill="currentColor" /></button>
+        </div>
+      )}
       <div className="p-actions">
         <button className="btn ghost sm" onClick={onToggleSave}><Bookmark size={16} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} />{saved ? "Saved" : "Save"}</button>
         <button className="btn ghost sm" onClick={() => setSheet("report")}><Flag size={16} strokeWidth={1.75} />Report</button>
@@ -397,7 +404,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
       <div className={`player embed${fs ? " fs" : ""}`} ref={root}>
         <div className="p-top embed-top" style={{ background: "#000" }}>
           <button className="p-btn" onClick={onClose} aria-label="Close"><ChevronDown size={26} strokeWidth={1.75} /></button>
-          <div className="meta-block"><div className="t trunc">{title}</div><div className="meta">{PROVIDER_LABEL[pb.provider]} player</div></div>
+          <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{queueLabel ? `${queueLabel} · ` : ""}{PROVIDER_LABEL[pb.provider]} player</div></div>
           <button className="p-btn" onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"}>{fs ? <Minimize size={22} strokeWidth={1.75} /> : <Maximize size={22} strokeWidth={1.75} />}</button>
         </div>
         <div className="stage"><iframe src={pb.src} title={title} allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" /></div>

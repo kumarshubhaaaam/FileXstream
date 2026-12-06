@@ -1,13 +1,14 @@
-import { Activity, BarChart3, CircleDollarSign, Film, Flag, LogOut, Megaphone, Server, ToggleLeft, Users } from "lucide-react";
+import { Activity, BarChart3, Clapperboard, CircleDollarSign, Film, Flag, LogOut, Megaphone, Server, ToggleLeft, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Logo from "../components/Logo";
 import { adminApi, ApiError } from "../lib/api";
 
-type View = "overview" | "users" | "providers" | "savefiles" | "ads" | "announcements" | "moderation" | "health";
+type View = "overview" | "users" | "providers" | "catalog" | "savefiles" | "ads" | "announcements" | "moderation" | "health";
 const NAV: { id: View; label: string; icon: typeof Users }[] = [
   { id: "overview", label: "Overview", icon: BarChart3 },
   { id: "users", label: "Users", icon: Users },
   { id: "providers", label: "Providers", icon: ToggleLeft },
+  { id: "catalog", label: "Movies & Series", icon: Clapperboard },
   { id: "savefiles", label: "SaveFiles", icon: Film },
   { id: "ads", label: "Ads", icon: CircleDollarSign },
   { id: "announcements", label: "Announcements", icon: Megaphone },
@@ -87,6 +88,101 @@ function UsersView() {
             <td style={{ whiteSpace: "nowrap", textAlign: "right" }}><button className="btn ghost sm" onClick={() => ban(u)}>{u.banned ? "Reinstate" : "Suspend"}</button>{" "}<button className="btn danger sm" onClick={() => wipe(u)}>Wipe data</button></td></tr>))}
         {data && !data.items.length && <tr><td colSpan={6} className="sub">No users found.</td></tr>}</tbody></table></div></div>
       {data && <p className="meta">{data.total} total</p>}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ Popular Movies & Series
+interface CatCard { id: number; kind: "movie" | "tv"; title: string; year: number; poster: string; rating: number | null; rating_src: string }
+interface CatKind { items: CatCard[]; removed: CatCard[]; updated_at: number; error: string; auto_total: number }
+
+function CatalogView() {
+  const { data: c, err, reload } = useLoad<any>("/catalog");
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState("");
+  const [q, setQ] = useState<Record<string, string>>({ movie: "", tv: "" });
+  const [found, setFound] = useState<Record<string, CatCard[]>>({ movie: [], tv: [] });
+  if (err) return <p className="err">{err}</p>;
+  if (!c) return <p className="sub">Loading…</p>;
+  const s = c.settings;
+  const run = async (key: string, fn: () => Promise<unknown>, ok = "") => {
+    setBusy(key); setNote("");
+    try { await fn(); if (ok) setNote(ok); reload(); } catch (e: any) { setNote(e.message || "Failed"); } finally { setBusy(""); }
+  };
+  const patch = (b: Record<string, unknown>) => run("settings", () => adminApi.call("PUT", "/catalog/settings", b));
+  const order = (kind: string, ids: number[]) => run("order", () => adminApi.call("PUT", `/catalog/${kind}/order`, { ids }));
+  const move = (kind: string, items: CatCard[], i: number, to: number) => {
+    if (to < 0 || to >= items.length) return;
+    const ids = items.map((x) => x.id); const [x] = ids.splice(i, 1); ids.splice(to, 0, x); order(kind, ids);
+  };
+  const feat: { kind: string; id: number }[] = s.featured;
+  const isFeat = (k: string, id: number) => feat.some((f) => f.kind === k && f.id === id);
+  const setFeat = (items: { kind: string; id: number }[]) => run("feat", () => adminApi.call("PUT", "/catalog/featured", { items }));
+  const search = async (kind: string) => {
+    try { setFound({ ...found, [kind]: await adminApi.call<CatCard[]>("GET", `/catalog/search?kind=${kind}&q=${encodeURIComponent(q[kind])}`) }); } catch (e: any) { setNote(e.message); }
+  };
+  const thumb = (p: string) => (p ? <img src={`${c.img_base}/w92${p}`} alt="" loading="lazy" style={{ width: 34, height: 51, objectFit: "cover", borderRadius: 4, background: "var(--surface-2)" }} /> : <span style={{ width: 34 }} />);
+  const rate = (x: CatCard) => (x.rating ? `${x.rating_src === "imdb" ? "IMDb" : "TMDB"} ${x.rating.toFixed(1)}` : "—");
+
+  const section = (kind: "movie" | "tv", label: string) => {
+    const d: CatKind | null = c[kind];
+    const on = kind === "movie" ? s.movies_enabled : s.series_enabled;
+    const countKey = kind === "movie" ? "movies_count" : "series_count";
+    return (
+      <div className="panel"><h2>{label}</h2>
+        <div className="cell"><span className="k">Show on homepage</span><button className="switch" role="switch" aria-checked={on} aria-label={`Show ${label}`} onClick={() => patch({ [kind === "movie" ? "movies_enabled" : "series_enabled"]: !on })} /></div>
+        <div className="cell"><span className="k">Titles displayed (1–100)</span>
+          <input className="in" type="number" min={1} max={100} style={{ width: 90 }} defaultValue={s[countKey]} key={s[countKey]} onBlur={(e) => { const n = Math.max(1, Math.min(100, Number(e.target.value) || 50)); if (n !== s[countKey]) patch({ [countKey]: n }); }} /></div>
+        <div className="pad form">
+          <form className="toolbar" style={{ margin: 0 }} onSubmit={(e) => { e.preventDefault(); search(kind); }}>
+            <input className="in" placeholder={`Search TMDB to add a ${kind === "movie" ? "movie" : "series"}`} value={q[kind]} onChange={(e) => setQ({ ...q, [kind]: e.target.value })} />
+            <button className="btn sm">Search</button>
+          </form>
+          {found[kind].map((x) => (
+            <div key={x.id} style={{ display: "flex", gap: 10, alignItems: "center" }}>{thumb(x.poster)}<span style={{ flex: 1 }}>{x.title} <span className="sub">{x.year || ""}</span></span>
+              <button className="btn ghost sm" disabled={!!busy} onClick={() => run("add", async () => { await adminApi.call("POST", `/catalog/${kind}/add`, { id: x.id }); setFound({ ...found, [kind]: [] }); }, "Added to the top")}>Add</button></div>
+          ))}
+        </div>
+        {!d || !d.items.length ? <div className="pad sub">{d?.error ? `Last update failed: ${d.error}` : "Nothing loaded yet. Use Update now."}</div> : (
+          <div className="tbl-wrap"><table className="t"><thead><tr><th>#</th><th /><th>Title</th><th>Rating</th><th /></tr></thead><tbody>
+            {d.items.map((x, i) => (
+              <tr key={x.id}><td className="mono">{i + 1}</td><td>{thumb(x.poster)}</td><td>{x.title} <span className="sub">{x.year || ""}</span></td><td className="mono">{rate(x)}</td>
+                <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
+                  <button className="btn ghost sm" disabled={!!busy || i === 0} onClick={() => move(kind, d.items, i, i - 1)} aria-label="Move up">↑</button>{" "}
+                  <button className="btn ghost sm" disabled={!!busy || i === d.items.length - 1} onClick={() => move(kind, d.items, i, i + 1)} aria-label="Move down">↓</button>{" "}
+                  <button className="btn ghost sm" disabled={!!busy || i === 0} onClick={() => move(kind, d.items, i, 0)}>Top</button>{" "}
+                  <button className="btn ghost sm" disabled={!!busy || (!isFeat(kind, x.id) && feat.length >= 6)} onClick={() => setFeat(isFeat(kind, x.id) ? feat.filter((f) => !(f.kind === kind && f.id === x.id)) : [...feat, { kind, id: x.id }])}>{isFeat(kind, x.id) ? "Unfeature" : "Feature"}</button>{" "}
+                  <button className="btn danger sm" disabled={!!busy} onClick={() => run("rm", () => adminApi.call("DELETE", `/catalog/${kind}/${x.id}`))}>Remove</button></td></tr>))}
+          </tbody></table></div>)}
+        {d && d.removed.length > 0 && (
+          <div className="pad"><div className="label" style={{ marginBottom: 8 }}>Removed (stay hidden after updates)</div>
+            {d.removed.map((x) => <div key={x.id} style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 6 }}><span style={{ flex: 1 }}>{x.title} <span className="sub">{x.year || ""}</span></span>
+              <button className="btn ghost sm" disabled={!!busy} onClick={() => run("restore", () => adminApi.call("POST", `/catalog/${kind}/${x.id}/restore`))}>Restore</button></div>)}</div>)}
+        {d && s.order[kind].length > 0 && <div className="pad"><button className="btn ghost sm" disabled={!!busy} onClick={() => order(kind, [])}>Reset to automatic popularity order</button></div>}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {!c.configured && <div className="panel"><div className="pad">Set <span className="mono">TMDB_API_KEY</span> (or <span className="mono">TMDB_ACCESS_TOKEN</span>) in the server environment. Until then the Popular sections stay hidden for users.</div></div>}
+      {note && <p className="meta" style={{ marginBottom: 12 }} role="status">{note}</p>}
+      <div className="panel"><h2>Catalog updates</h2>
+        <div className="cell"><div><div className="k">Automatic updates</div><div className="hint">Reads TMDB popularity on a schedule. Users never call TMDB.</div></div>
+          <button className="switch" role="switch" aria-checked={s.auto_update} aria-label="Automatic updates" onClick={() => patch({ auto_update: !s.auto_update })} /></div>
+        <div className="cell"><span className="k">Update every (hours)</span>
+          <input className="in" type="number" min={1} max={168} style={{ width: 90 }} defaultValue={s.update_hours} key={s.update_hours} onBlur={(e) => { const n = Math.max(1, Math.min(168, Number(e.target.value) || 24)); if (n !== s.update_hours) patch({ update_hours: n }); }} /></div>
+        <div className="cell"><div><div className="k">Manual update</div><div className="hint">{c.movie?.updated_at ? `Movies updated ${when(c.movie.updated_at)}` : "Movies not loaded yet"} · {c.tv?.updated_at ? `Series updated ${when(c.tv.updated_at)}` : "Series not loaded yet"}</div></div>
+          <button className="btn sm" disabled={!c.configured || !!busy} onClick={() => run("refresh", () => adminApi.call("POST", "/catalog/refresh", { kind: "all" }), "Catalog updated")}>{busy === "refresh" ? "Updating…" : "Update now"}</button></div>
+        <div className="cell"><span className="k">Rating source</span><span className={`pill ${c.imdb_ratings ? "ok" : ""}`}>{c.imdb_ratings ? "IMDb (OMDb key set)" : "TMDB score (set OMDB_API_KEY for IMDb)"}</span></div>
+      </div>
+      <div className="panel"><h2>Featured</h2>
+        <div className="cell"><span className="k">Show featured row on homepage</span><button className="switch" role="switch" aria-checked={s.featured_enabled} aria-label="Featured row" onClick={() => patch({ featured_enabled: !s.featured_enabled })} /></div>
+        {c.featured.length ? c.featured.map((x: CatCard) => <div className="cell" key={`${x.kind}${x.id}`}><span>{x.title} <span className="sub">{x.kind === "tv" ? "Series" : "Movie"} · {x.year || ""}</span></span>
+          <button className="btn ghost sm" disabled={!!busy} onClick={() => setFeat(feat.filter((f) => !(f.kind === x.kind && f.id === x.id)))}>Remove</button></div>) : <div className="pad sub">No featured titles. Use “Feature” in a list below (up to 6).</div>}
+      </div>
+      {section("movie", "Popular Movies")}
+      {section("tv", "Popular Series")}
     </>
   );
 }
@@ -359,7 +455,7 @@ export default function Admin() {
   const [authed, setAuthed] = useState(adminApi.hasToken);
   const [view, setView] = useState<View>("overview");
   if (!authed) return <Login onDone={() => setAuthed(true)} />;
-  const titles: Record<View, string> = { overview: "Overview", users: "Users", providers: "Providers & maintenance", savefiles: "SaveFiles", ads: "Ads (Monetag + Tads)", announcements: "Announcements", moderation: "Moderation", health: "Server health" };
+  const titles: Record<View, string> = { overview: "Overview", users: "Users", providers: "Providers & maintenance", catalog: "Popular Movies & Series", savefiles: "SaveFiles", ads: "Ads (Monetag + Tads)", announcements: "Announcements", moderation: "Moderation", health: "Server health" };
   return (
     <div className="adm">
       <aside className="adm-side">
@@ -374,6 +470,7 @@ export default function Admin() {
         {view === "overview" && <Overview />}
         {view === "users" && <UsersView />}
         {view === "providers" && <ProvidersView />}
+        {view === "catalog" && <CatalogView />}
         {view === "savefiles" && <SaveFilesView />}
         {view === "ads" && <AdsView />}
         {view === "announcements" && <AnnouncementsView />}

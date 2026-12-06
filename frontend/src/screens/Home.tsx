@@ -1,10 +1,12 @@
 import { ClipboardPaste, Link2, Lock, Play } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Logo from "../components/Logo";
-import { SkeletonRail, VideoCard, Empty } from "../components/ui";
-import { fmtWait, isUrl } from "../lib/format";
+import { ErrorBox, LazyImg, PosterCard, PosterSkeletons, Rating } from "../components/media";
+import { SkeletonRail, VideoCard } from "../components/ui";
+import { fmtWait, img, isUrl, kindLabel } from "../lib/format";
 import { tg } from "../lib/tg";
-import type { AdStatus, AppConfig, Me, VideoItem } from "../lib/types";
+import type { AdStatus, AppConfig, FeaturedCard, HomeCatalog, MediaCard, MediaKind, Me, VideoItem } from "../lib/types";
+import "./discover.css";
 
 interface Props {
   me: Me | null;
@@ -14,11 +16,15 @@ interface Props {
   adStatus: AdStatus | null;
   onUnlock: () => void;
   history: VideoItem[] | null;
-  saved: VideoItem[] | null;
+  catalog: HomeCatalog | null;
+  catalogError: string;
+  onRetryCatalog: () => void;
   initialUrl: string;
   busy: boolean;
   onStream: (url: string) => void;
   onOpen: (v: VideoItem) => void;
+  onOpenTitle: (c: Pick<MediaCard, "kind" | "id">) => void;
+  onSeeAll: (kind: MediaKind) => void;
   goto: (tab: "history" | "saved" | "profile") => void;
   toast: (m: string) => void;
 }
@@ -28,10 +34,57 @@ export function Avatar({ me, large }: { me: Me | null; large?: boolean }) {
   return <div className={`avatar${large ? " lg" : ""}`}>{me?.photo_url ? <img src={me.photo_url} alt="" referrerPolicy="no-referrer" /> : initial}</div>;
 }
 
-export default function Home({ me, config, credits, unlocking, adStatus, onUnlock, history, saved, initialUrl, busy, onStream, onOpen, goto, toast }: Props) {
+/** Continue Watching: partly watched videos, plus the latest HDPlay4u title/episode per series (embeds report no position). */
+function continueList(history: VideoItem[] | null): VideoItem[] {
+  const seen = new Set<string>();
+  const out: VideoItem[] = [];
+  for (const h of history ?? []) {
+    if (h.finished) continue;
+    const embed = h.provider === "hdplay4u";
+    if (!embed && (h.position ?? 0) <= 5) continue;
+    const id = embed ? /(tt\d{7,10})/.exec(h.url)?.[1] : undefined;
+    if (id) { if (seen.has(id)) continue; seen.add(id); } // one card per series: its latest episode
+    out.push(h);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+function Rail({ title, kind, items, base, total, onOpenTitle, onSeeAll }: {
+  title: string; kind: MediaKind; items: MediaCard[]; base: string; total: number;
+  onOpenTitle: Props["onOpenTitle"]; onSeeAll: Props["onSeeAll"];
+}) {
+  return (
+    <section className="section">
+      <div className="section-head"><h2 className="h-section">{title}</h2>{total > items.length || items.length > 6 ? <button className="link-btn" onClick={() => onSeeAll(kind)}>See all</button> : null}</div>
+      <div className="rail">{items.map((c) => <PosterCard key={c.id} c={c} base={base} onOpen={onOpenTitle} />)}</div>
+    </section>
+  );
+}
+
+function Featured({ items, base, onOpen }: { items: FeaturedCard[]; base: string; onOpen: Props["onOpenTitle"] }) {
+  return (
+    <section className="section">
+      <div className="section-head"><h2 className="h-section">Featured</h2></div>
+      <div className="rail">
+        {items.map((f) => (
+          <button className="feat-card" key={`${f.kind}${f.id}`} onClick={() => onOpen(f)}>
+            <div className="feat-img"><LazyImg src={img(base, f.backdrop || f.poster, f.backdrop ? "w780" : "w500")} alt="" /></div>
+            <div className="t trunc">{f.title}</div>
+            <div className="meta">{kindLabel(f.kind)}{f.year ? ` · ${f.year}` : ""}<Rating value={f.rating} src={f.rating_src} /></div>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export default function Home({ me, config, credits, unlocking, adStatus, onUnlock, history, catalog, catalogError, onRetryCatalog, initialUrl, busy, onStream, onOpen, onOpenTitle, onSeeAll, goto, toast }: Props) {
   const [url, setUrl] = useState(initialUrl);
-  const cont = (history ?? []).filter((h) => !h.finished && (h.position ?? 0) > 5);
-  const recent = (history ?? []).slice(0, 6);
+  const cont = useMemo(() => continueList(history), [history]);
+  const base = config?.discover?.img_base ?? "";
+  const wantMovies = !!config?.discover?.movies, wantSeries = !!config?.discover?.series;
+  const failed = !!catalogError || !!catalog?.error;
 
   const paste = async () => {
     tg.haptic("light");
@@ -47,8 +100,12 @@ export default function Home({ me, config, credits, unlocking, adStatus, onUnloc
     onStream(u);
   };
 
+  const movies = catalog?.movies, series = catalog?.series;
+  const loading = (wantMovies || wantSeries) && catalog === null && !failed;
+  const nothing = !loading && !(movies?.items.length) && !(series?.items.length);
+
   return (
-    <div className="screen">
+    <div className="screen home">
       <div className="topbar">
         <div className="wordmark"><Logo size={40} />File XStream</div>
         <button onClick={() => goto("profile")} aria-label="Profile"><Avatar me={me} /></button>
@@ -59,8 +116,7 @@ export default function Home({ me, config, credits, unlocking, adStatus, onUnloc
       ))}
 
       <section className="hero">
-        <h1 className="h-hero">Paste a link.<br />Press play.</h1>
-        <p className="sub">Stream MP4, HLS, DASH and more without leaving Telegram.</p>
+        <h1 className="h-hero">Paste a link. Press play.</h1>
         <form className="field" onSubmit={(e) => { e.preventDefault(); go(); }}>
           <Link2 size={18} strokeWidth={1.75} />
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-label="Video URL" />
@@ -85,35 +141,26 @@ export default function Home({ me, config, credits, unlocking, adStatus, onUnloc
         </button>
       </section>
 
-      <section className="section">
-        <div className="section-head"><h2 className="h-section">Continue Watching</h2></div>
-        {history === null ? <SkeletonRail /> : cont.length ? (
-          <div className="rail">{cont.slice(0, 8).map((v) => <VideoCard key={v.key} v={v} onOpen={onOpen} showProgress />)}</div>
-        ) : <Empty title="Nothing in progress" text="Videos you pause midway will wait for you here." />}
-      </section>
+      {history === null ? (
+        <section className="section"><div className="section-head"><h2 className="h-section">Continue Watching</h2></div><SkeletonRail /></section>
+      ) : cont.length > 0 && (
+        <section className="section">
+          <div className="section-head"><h2 className="h-section">Continue Watching</h2><button className="link-btn" onClick={() => goto("history")}>History</button></div>
+          <div className="rail">{cont.map((v) => <VideoCard key={v.key} v={v} onOpen={onOpen} showProgress />)}</div>
+        </section>
+      )}
 
-      <section className="section">
-        <div className="section-head"><h2 className="h-section">Recently Watched</h2>{recent.length > 0 && <button className="link-btn" onClick={() => goto("history")}>See all</button>}</div>
-        {history === null ? <SkeletonRail /> : recent.length ? (
-          <div className="rail">{recent.map((v) => <VideoCard key={v.key} v={v} onOpen={onOpen} />)}</div>
-        ) : <Empty title="No history yet" text="Everything you watch is kept here, privately." />}
-      </section>
+      {catalog && catalog.featured.length > 0 && <Featured items={catalog.featured} base={base} onOpen={onOpenTitle} />}
 
-      <section className="section">
-        <div className="section-head"><h2 className="h-section">Saved</h2>{(saved?.length ?? 0) > 0 && <button className="link-btn" onClick={() => goto("saved")}>See all</button>}</div>
-        {saved === null ? <SkeletonRail /> : saved.length ? (
-          <div className="rail">{saved.slice(0, 8).map((v) => <VideoCard key={v.key} v={v} onOpen={onOpen} />)}</div>
-        ) : <Empty title="Nothing saved" text="Save a video from the player to keep it close." />}
-      </section>
-
-      <section className="section">
-        <div className="section-head"><h2 className="h-section">Supported Platforms</h2></div>
-        <div className="platforms">
-          {(config?.providers ?? []).map((p) => (
-            <span key={p.id} className={`platform${p.enabled ? "" : " off"}`}><span className="dot" />{p.name}</span>
-          ))}
-        </div>
-      </section>
+      {loading && (
+        <>
+          {wantMovies && <section className="section"><div className="section-head"><h2 className="h-section">Popular Movies</h2></div><PosterSkeletons /></section>}
+          {wantSeries && <section className="section"><div className="section-head"><h2 className="h-section">Popular Series</h2></div><PosterSkeletons /></section>}
+        </>
+      )}
+      {movies && movies.items.length > 0 && <Rail title="Popular Movies" kind="movie" items={movies.items} total={movies.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
+      {series && series.items.length > 0 && <Rail title="Popular Series" kind="tv" items={series.items} total={series.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
+      {nothing && failed && (wantMovies || wantSeries) && <section className="section"><ErrorBox text={catalogError || catalog?.error || "Movies and series couldn't be loaded."} onRetry={onRetryCatalog} /></section>}
     </div>
   );
 }

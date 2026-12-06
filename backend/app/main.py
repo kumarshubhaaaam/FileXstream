@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import admin, admin_ads, admin_savefiles, ads_core, ads_postback, api, mega_stream
+from . import admin, admin_ads, admin_catalog, admin_savefiles, ads_core, ads_postback, api, catalog, discover, mega_stream
 from .bot import configure_menu_button, dp, get_bot
 from .config import settings
 from .db import ensure_indexes, ping
@@ -46,6 +46,7 @@ async def lifespan(app: FastAPI):
     if not settings.secret_key or len(settings.secret_key) < 16:
         raise RuntimeError("SECRET_KEY must be set (16+ chars)")
     await ensure_indexes()
+    catalog_task = asyncio.create_task(catalog.scheduler())  # automatic Popular Movies & Series updates (idle without a TMDB key)
     poll_task = None
     if settings.bot_token and settings.bot_mode != "off":
         bot = get_bot()
@@ -60,6 +61,7 @@ async def lifespan(app: FastAPI):
             await bot.delete_webhook(drop_pending_updates=True)
             poll_task = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
     yield
+    catalog_task.cancel()
     if poll_task:
         poll_task.cancel()
     if settings.bot_token:
@@ -68,11 +70,13 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="File XStream", lifespan=lifespan, docs_url=None if not settings.dev else "/docs", redoc_url=None)
 app.include_router(api.router)
+app.include_router(discover.router)
 app.include_router(ads_postback.router)
 app.include_router(mega_stream.router)
 app.include_router(admin.router)
 app.include_router(admin_savefiles.router)
 app.include_router(admin_ads.router)
+app.include_router(admin_catalog.router)
 
 
 # Ad SDKs load scripts/frames from rotating third-party domains, so the Mini App page gets a wider CSP, but only

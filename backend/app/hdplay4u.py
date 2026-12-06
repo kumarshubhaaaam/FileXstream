@@ -25,6 +25,13 @@ def configured() -> bool:
     return bool(settings.hdplay4u_api_base and settings.hdplay4u_api_key) or bool(settings.hdplay4u_embed_movie) or bool(settings.hdplay4u_embed_episode)
 
 
+def availability() -> dict:
+    """Which kinds have an authorized source configured: an official API serves both, an embed template serves its own kind.
+    The Popular Movies & Series pages only enable Watch for a kind that is True here."""
+    api = bool(settings.hdplay4u_api_base and settings.hdplay4u_api_key)
+    return {"movie": api or bool(settings.hdplay4u_embed_movie), "episode": api or bool(settings.hdplay4u_embed_episode)}
+
+
 def embed_origins() -> list[str]:
     """Origins the CSP must allow in frame-src (only the administrator-configured embed hosts)."""
     out = []
@@ -88,13 +95,15 @@ async def _embed(t: Target) -> str:
     return url
 
 
-async def _meta(url: str) -> dict:
-    """Title/poster from the pasted page's own <head> (<=64 KB). 404/410 = the episode does not exist. Never fails playback."""
+async def _meta(url: str, strict: bool = True) -> dict:
+    """Title/poster from the pasted page's own <head> (<=64 KB). 404/410 = the episode does not exist (strict only: the
+    movie page address is not verified against the site, and the embed probe checks the real embed URL anyway).
+    Never fails playback otherwise."""
     try:
         resp, body, _ = await safe_request("GET", url, headers={"Accept": "text/html"}, timeout=6, read_limit=65536)
     except Exception:
         return {}
-    if resp.status_code in (404, 410):
+    if resp.status_code in (404, 410) and strict:
         raise HDError("This title or episode is not available on HDPlay4u", "expired")
     if resp.status_code >= 400:
         return {}
@@ -112,7 +121,7 @@ async def resolve_playback(url: str):
     hit = _cache.get(key)
     if hit and time.monotonic() - hit[0] < _TTL:
         return hit[1]
-    meta = await _meta(url) if settings.hdplay4u_meta else {}
+    meta = await _meta(url, strict=t.is_episode) if settings.hdplay4u_meta else {}
     api_err = None
     pb = None
     if settings.hdplay4u_api_base and settings.hdplay4u_api_key:

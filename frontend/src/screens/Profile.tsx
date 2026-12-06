@@ -46,6 +46,7 @@ export default function Profile({ me, prefs, onChange, onClearHistory }: {
           <button className="chip-btn" onClick={onClearHistory}><Trash2 size={15} strokeWidth={1.75} />Clear</button></div>
       </div>
       <p className="meta" style={{ margin: "24px 4px 0", textAlign: "center" }}>File XStream · Plays links you provide, directly from their source.</p>
+      <p className="meta" style={{ margin: "8px 4px 0", textAlign: "center", fontSize: 11.5 }}>Movie and series information from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
     </div>
   );
 }
