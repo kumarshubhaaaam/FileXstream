@@ -14,6 +14,20 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _clean(value: str) -> str:
+    return value.strip().strip("\"'").strip()
+
+
+def _api_base(raw: str, default: str = "https://savefiles.com/api") -> str:
+    """Empty -> default; missing scheme -> https://; surrounding quotes/spaces/trailing slash removed."""
+    v = _clean(raw)
+    if not v:
+        v = default
+    if "://" not in v:
+        v = "https://" + v.lstrip("/")
+    return v.rstrip("/")
+
+
 def _list(name: str) -> list[str]:
     return [x.strip() for x in os.getenv(name, "").split(",") if x.strip()]
 
@@ -41,13 +55,13 @@ class Settings:
 
     # SaveFiles (official API). The key is normally pasted in /admin; env is only a fallback.
     savefiles_hosts: list[str] = field(default_factory=lambda: _list("SAVEFILES_HOSTS") or ["savefiles.com", "www.savefiles.com"])
-    savefiles_api_base: str = os.getenv("SAVEFILES_API_BASE", "https://savefiles.com/api").rstrip("/")
+    savefiles_api_base: str = _api_base(os.getenv("SAVEFILES_API_BASE", ""))
     savefiles_api_key: str = os.getenv("SAVEFILES_API_KEY", "")
-    savefiles_key_param: str = os.getenv("SAVEFILES_KEY_PARAM", "key")
-    savefiles_account_path: str = os.getenv("SAVEFILES_ACCOUNT_PATH", "/account/info")
-    savefiles_info_path: str = os.getenv("SAVEFILES_INFO_PATH", "/file/info?file_code={code}")
+    savefiles_key_param: str = (_clean(os.getenv("SAVEFILES_KEY_PARAM", "")) or "key")
+    savefiles_account_path: str = (_clean(os.getenv("SAVEFILES_ACCOUNT_PATH", "")) or "/account/info")
+    savefiles_info_path: str = (_clean(os.getenv("SAVEFILES_INFO_PATH", "")) or "/file/info?file_code={code}")
     # Delivery request (returns result.versions[] / result.hls_direct). Confirm the exact path in api.html.
-    savefiles_play_path: str = os.getenv("SAVEFILES_PLAY_PATH", "/file/direct_link?file_code={code}")
+    savefiles_play_path: str = (_clean(os.getenv("SAVEFILES_PLAY_PATH", "")) or "/file/direct_link?file_code={code}")
     savefiles_field_title: str = os.getenv("SAVEFILES_FIELD_TITLE", "file_title")
     savefiles_field_thumb: str = os.getenv("SAVEFILES_FIELD_THUMB", "player_img")
     savefiles_field_duration: str = os.getenv("SAVEFILES_FIELD_DURATION", "file_length")
