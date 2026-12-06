@@ -41,6 +41,8 @@ export interface Playback {
   mixed_content: boolean;
   resume_at: number;
   credits?: number; // free videos left (only when ads are on)
+  proxy?: string; // mega only: server fallback stream URL (clients without service workers)
+  mime?: string; // mega only
 }
 
 export interface ProviderInfo {

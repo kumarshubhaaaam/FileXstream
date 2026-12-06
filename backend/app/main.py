@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import admin, admin_ads, admin_savefiles, ads_core, ads_postback, api
+from . import admin, admin_ads, admin_savefiles, ads_core, ads_postback, api, mega_stream
 from .bot import configure_menu_button, dp, get_bot
 from .config import settings
 from .db import ensure_indexes, ping
@@ -61,6 +61,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="File XStrem", lifespan=lifespan, docs_url=None if not settings.dev else "/docs", redoc_url=None)
 app.include_router(api.router)
 app.include_router(ads_postback.router)
+app.include_router(mega_stream.router)
 app.include_router(admin.router)
 app.include_router(admin_savefiles.router)
 app.include_router(admin_ads.router)
@@ -91,6 +92,8 @@ async def security_headers(request: Request, call_next):
     resp.headers["Permissions-Policy"] = "autoplay=(self), fullscreen=(self), picture-in-picture=(self)"
     if request.url.path.startswith("/assets/"):
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif request.url.path == "/mega-sw.js":
+        resp.headers["Cache-Control"] = "no-cache"  # the service worker must update promptly
     return resp
 
 

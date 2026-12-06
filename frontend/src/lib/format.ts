@@ -24,5 +24,5 @@ export function isUrl(s: string): boolean {
 }
 
 export const PROVIDER_LABEL: Record<string, string> = {
-  mp4: "MP4", webm: "WebM", hls: "HLS", dash: "DASH", savefiles: "SaveFiles", youtube: "YouTube", vimeo: "Vimeo",
+  mp4: "MP4", webm: "WebM", hls: "HLS", dash: "DASH", savefiles: "SaveFiles", mega: "Mega", youtube: "YouTube", vimeo: "Vimeo",
 };

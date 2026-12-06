@@ -17,12 +17,13 @@ frontend/src  Mini App (Home, History, Saved, Profile, Player) and /admin dashbo
 | Source | How |
 |---|---|
 | MP4 / WebM | native `<video>`, played directly from the host |
+| Mega | `mega.nz` / `mega.io` file links: fetched from Mega and decrypted **in the user's browser**, played in the app's own player |
 | SaveFiles | your API key (admin page) -> direct HLS/MP4 in the app's own player |
 | HLS `.m3u8` | HLS.js (native on Safari), adaptive + manual quality, subtitles |
 | DASH `.mpd` | dash.js, adaptive + manual quality, subtitles |
 | YouTube, Vimeo | their official embed players (their own controls) |
 
-Links without a file extension are detected by a headers-only probe (first 1 KB). Video bytes never pass through your server.
+Links without a file extension are detected by a headers-only probe (first 1 KB). Video bytes never pass through your server (the optional Mega relay for non-service-worker clients is the one exception).
 
 **Honest limits**
 - Playback happens in the user's browser, so the host must allow it (HTTPS, and CORS for HLS/DASH manifests). Hosts that block cross-origin playback will show a clear error; the app does not proxy or work around that by design.
@@ -45,6 +46,16 @@ Links without a file extension are detected by a headers-only probe (first 1 KB)
 The delivery request path defaults to `SAVEFILES_PLAY_PATH=/file/direct_link?file_code={code}`; confirm it against the SaveFiles API docs. Errors show the reason (key rejected, rate limit, timeout, still encoding, deleted); the admin page shows the last error with the key redacted.
 
 Tests: `cd backend && python -m unittest discover -s tests`.
+
+## 2a. Mega
+
+Paste a `https://mega.nz/file/<id>#<key>` link (also `mega.io`, `mega.co.nz`, legacy `#!id!key`) and it plays in the same player, with the same theme and controls.
+
+How it is fast: Mega files are AES-128-CTR encrypted and the key is in the link, so nothing can be played by a plain `<video src>`. `frontend/public/mega-sw.js` (a service worker) answers the player's Range requests by downloading ciphertext from Mega in parallel (512 KB first chunk for a quick start, then 1 MB chunks, 5 at a time), decrypting with Web Crypto and returning a normal `206` stream. Seeking just starts new parallel downloads. **Your server carries no video bytes.** Mega download URLs are tied to the requester's IP, which is why this runs in the user's browser, and each user also gets their own Mega transfer quota.
+
+Fallback: clients without service workers (notably iOS Telegram) are served by `/api/mega/stream/<token>` on your server, which downloads and decrypts the same way. It uses your server's bandwidth and IP quota; set `MEGA_PROXY=false` to disable it.
+
+Limits: single-file links only (no folder links). MP4/H.264 + AAC is the reliable case; MKV/AVI/HEVC depend on the user's device codecs. If Mega's transfer limit is hit the app says so. Tests: `cd backend && python -m unittest discover -s tests` and `cd frontend && npm run test:mega`.
 
 ## 2b. Monetag ads + postback
 

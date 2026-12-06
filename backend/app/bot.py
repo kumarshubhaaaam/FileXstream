@@ -61,7 +61,7 @@ async def on_start(message: Message) -> None:
 @dp.message(Command("help"))
 async def on_help(message: Message) -> None:
     await message.answer(
-        "Supported: direct MP4 / WebM, HLS (.m3u8), MPEG-DASH (.mpd), SaveFiles, YouTube and Vimeo.\n"
+        "Supported: direct MP4 / WebM, HLS (.m3u8), MPEG-DASH (.mpd), SaveFiles, Mega, YouTube and Vimeo.\n"
         "Send me a link and I'll open it in the player.",
         reply_markup=launch_keyboard(),
     )

@@ -68,6 +68,10 @@ class Settings:
     savefiles_field_thumb: str = os.getenv("SAVEFILES_FIELD_THUMB", "player_img")
     savefiles_field_duration: str = os.getenv("SAVEFILES_FIELD_DURATION", "file_length")
 
+    # Mega: the browser streams + decrypts directly from Mega (fast, no server bandwidth). This server-side relay is only
+    # a fallback for clients without service workers (e.g. iOS Telegram). Set MEGA_PROXY=false to turn it off.
+    mega_proxy: bool = _bool("MEGA_PROXY", True)
+
     # Security / networking
     allowed_ports: tuple[int, ...] = (80, 443, 8080, 8443, 8000, 8888)
     allow_private_targets: bool = _bool("ALLOW_PRIVATE_TARGETS", False)  # keep False in production

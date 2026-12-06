@@ -17,6 +17,7 @@ PROVIDERS = {
     "hls": "HLS (.m3u8)",
     "dash": "MPEG-DASH (.mpd)",
     "savefiles": "SaveFiles",
+    "mega": "Mega",
     "youtube": "YouTube",
     "vimeo": "Vimeo",
 }
@@ -49,6 +50,8 @@ class Playback:
     thumbnail: str = ""
     duration: float = 0
     mixed_content: bool = False
+    proxy: str = ""  # mega only: server-side fallback stream URL for clients without service workers
+    mime: str = ""   # mega only: content type for the stream
 
     def dict(self) -> dict:
         return asdict(self)
@@ -58,9 +61,14 @@ def _host(url: str) -> str:
     return (urlsplit(url).hostname or "").lower()
 
 
+MEGA_HOSTS = ("mega.nz", "www.mega.nz", "mega.io", "www.mega.io", "mega.co.nz", "www.mega.co.nz")
+
+
 def detect_provider(url: str) -> str | None:
     host = _host(url)
     path = urlsplit(url).path.lower()
+    if host in MEGA_HOSTS:
+        return "mega"
     if host in settings.savefiles_hosts:
         return "savefiles"
     if host in ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"):
@@ -136,6 +144,34 @@ async def _savefiles(url: str) -> Playback:
         raise ResolveError(e.message, e.code)
 
 
+async def _mega(url: str) -> Playback:
+    """Mega file link. The key never leaves the link: the player streams + decrypts straight from Mega.
+
+    Here we only validate the link and read the file name (info call, no download URL, nothing IP-bound)."""
+    import logging
+    from . import mega_core as mc
+
+    try:
+        link = mc.parse_link(url)
+    except mc.MegaError as e:
+        raise ResolveError(e.message, e.code)
+    title, mime = "", "video/mp4"
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=8, trust_env=False) as c:
+            info = await mc.file_info(c, link)
+        title = info["name"]
+        if mc.ext_of(title) in mc.NOT_VIDEO:
+            raise ResolveError("This Mega file isn't a video", "unsupported")
+        mime = mc.mime_for(title)
+    except mc.MegaError as e:
+        if e.code in ("expired", "forbidden", "unsupported"):
+            raise ResolveError(e.message, e.code)
+        logging.getLogger("filexstrem").warning("mega info check skipped: %s", e.message)  # busy/unreachable: let the player try
+    proxy = f"/api/mega/stream/{mc.make_token(settings.secret_key, link, mime)}" if settings.mega_proxy else ""
+    return Playback("mega", "native", link.normalized, url, title or "Mega video", "", 0, False, proxy=proxy, mime=mime)
+
+
 async def _oembed(endpoint: str, url: str) -> dict:
     import httpx
     try:
@@ -161,6 +197,10 @@ async def resolve(url: str, enabled: dict[str, bool]) -> Playback:
     if provider == "savefiles":
         check("savefiles")
         return await _savefiles(url)
+
+    if provider == "mega":
+        check("mega")
+        return await _mega(url)
 
     if provider == "youtube":
         check("youtube")

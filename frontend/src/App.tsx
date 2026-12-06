@@ -4,6 +4,7 @@ import Logo from "./components/Logo";
 import { Sheet } from "./components/ui";
 import { api, ApiError } from "./lib/api";
 import { preloadAds, unlockWithAd } from "./lib/ads";
+import { prepareMega } from "./lib/mega";
 import { tg } from "./lib/tg";
 import { DEFAULT_PREFS, type AppConfig, type Me, type Playback, type Prefs, type VideoItem } from "./lib/types";
 import Player from "./player/Player";
@@ -93,8 +94,9 @@ export default function App() {
     if (ads && !skipGate && creditsRef.current <= 0) { setGate(url); return; } // no free videos left: offer the ad button
     setBusy(true);
     try {
-      const pb = await api.resolve(url);
+      let pb = await api.resolve(url);
       if (pb.credits !== undefined) setCredits(pb.credits);
+      if (pb.provider === "mega") pb = await prepareMega(pb); // becomes a plain native stream in the same player
       setPlayback(pb);
       tg.haptic("success");
       if (ads && pb.credits !== undefined && pb.credits > 0) toast(`${pb.credits} more video${pb.credits === 1 ? "" : "s"} free`);
