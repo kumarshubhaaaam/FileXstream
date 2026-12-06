@@ -3,17 +3,8 @@
 const wa = (): any => (window as any).Telegram?.WebApp;
 
 export const tg = {
-  get app() {
-    return wa();
-  },
   get initData(): string {
     return wa()?.initData ?? "";
-  },
-  get inTelegram(): boolean {
-    return !!wa()?.initData;
-  },
-  get startParam(): string {
-    return wa()?.initDataUnsafe?.start_param ?? "";
   },
   get colorScheme(): "light" | "dark" {
     return wa()?.colorScheme ?? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
@@ -83,9 +74,5 @@ export const tg = {
     const w = wa();
     if (w?.showConfirm && w.isVersionAtLeast?.("6.2")) return new Promise((r) => w.showConfirm(message, (ok: boolean) => r(ok)));
     return Promise.resolve(window.confirm(message));
-  },
-  openLink(url: string) {
-    const w = wa();
-    if (w?.openLink) w.openLink(url); else window.open(url, "_blank", "noopener");
   },
 };

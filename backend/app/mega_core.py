@@ -16,7 +16,6 @@ import re
 import time
 from collections import deque
 from dataclasses import dataclass
-from urllib.parse import urlsplit  # noqa: F401  (kept for callers that inspect links)
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -381,10 +380,6 @@ def parse_folder_link(url: str) -> MegaFolder:
 def node_aes_key(key: bytes) -> bytes:
     """Files carry a 32-byte key (folded to the AES key like a file link), folders a plain 16-byte one."""
     return bytes(a ^ b for a, b in zip(key[:16], key[16:])) if len(key) == 32 else key
-
-
-def node_nonce(key: bytes) -> bytes:
-    return key[16:24]
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,8 @@
 """Admin API (password login, signed bearer token)."""
 import hmac
 import os
+import platform
+import re
 import shutil
 import time
 from urllib.parse import urlsplit
@@ -85,7 +87,6 @@ async def failures(limit: int = 100):
 async def users(q: str = "", skip: int = 0, limit: int = 50):
     flt = {}
     if q:
-        import re
         rx = re.escape(q)
         flt = {"$or": [{"username": {"$regex": rx, "$options": "i"}}, {"first_name": {"$regex": rx, "$options": "i"}}]}
         if q.isdigit():
@@ -220,7 +221,6 @@ async def unblock(b: Unblock):
 # ------------------------------------------------------------------ health
 @router.get("/health", dependencies=auth)
 async def health():
-    import platform
     du = shutil.disk_usage("/")
     try:
         load = os.getloadavg()

@@ -2,6 +2,7 @@
 import hashlib
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -125,7 +126,6 @@ async def resolve_link(body: ResolveIn, user: dict = Depends(current_user)):
     if s["maintenance"]:
         raise HTTPException(503, s["maintenance_message"] or "Under maintenance")
     url = body.url.strip()
-    from urllib.parse import urlsplit
     host = (urlsplit(url).hostname or "").lower()
     if any(host == b or host.endswith("." + b) for b in s["blocked_hosts"]) or video_key(url) in s["blocked_keys"]:
         raise HTTPException(451, "This content has been blocked by moderators")

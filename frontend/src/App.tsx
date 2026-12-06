@@ -93,7 +93,6 @@ export default function App() {
     tg.onBack(playback ? () => setPlayback(null) : viewer !== null ? () => setViewer(null) : playlist ? () => setPlaylist(null) : null);
   }, [playback, viewer, playlist]);
 
-  const adsOn = !!config?.ads;
   const perAd = config?.ads?.videos_per_ad ?? 0;
 
   // Files of an opened Mega folder: no /api/resolve here, so the whole folder stays at the one credit it cost to open.

@@ -1,6 +1,6 @@
 import os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from app.savefiles_core import (SFError, check_playable, extract_code, mask_key, parse_delivery, parse_envelope,
+from app.savefiles_core import (SFError, check_playable, extract_code, mask_key, parse_delivery,
                                 parse_file_info, pick_stream, redact)
 
 FIELDS = {"title": "file_title", "thumb": "player_img", "duration": "file_length"}
