@@ -1,6 +1,7 @@
 """Mini App user-facing API."""
 import hashlib
 import time
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -42,6 +43,18 @@ async def public_config():
 
 class AdEventIn(BaseModel):
     event: str = Field(max_length=20)
+
+
+@router.post("/ads/start", dependencies=[rate_limit("ad-start", 60)])
+async def ad_start(user: dict = Depends(current_user)):
+    """Create the ymid for one ad attempt. The Mini App passes it to Monetag; Monetag's server-to-server
+    postback later returns it, which lets us confirm the view really happened (and who it belonged to)."""
+    if not ads_core.public_view(await get_settings()):
+        return {"ymid": None}
+    ymid = ads_core.new_ymid()
+    await get_db().ad_sessions.insert_one({"_id": ymid, "tg_id": user["tg_id"], "ts": time.time(),
+                                           "created_at": datetime.now(timezone.utc)})
+    return {"ymid": ymid}
 
 
 @router.post("/ads/event", dependencies=[rate_limit("ad-event", 60)])

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import ads_core
+from .config import settings
 from .db import get_db
 from .security import admin_required, rate_limit
 from .settings_store import get_settings, update_settings
@@ -30,9 +31,26 @@ async def _stats(days: int = 7) -> dict:
             "days": [{"day": k, **ads_core.summarize([by_day.get(k, {})])} for k in keys]}
 
 
+async def _postback_info(rotate: bool = False) -> dict:
+    s = await get_settings(fresh=True)
+    key = s.get("ads_postback_key", "")
+    if rotate or not key:
+        key = ads_core.make_key()
+        await update_settings({"ads_postback_key": key})
+    base = settings.public_url
+    return {"url": ads_core.postback_url(base, key) if base else "", "needs_public_url": not base}
+
+
 @router.get("")
 async def read():
-    return {"config": ads_core.current(await get_settings(fresh=True)), "stats": await _stats()}
+    return {"config": ads_core.current(await get_settings(fresh=True)), "stats": await _stats(),
+            "postback": await _postback_info()}
+
+
+@router.post("/postback-key", dependencies=[rate_limit("ads-key", 10)])
+async def rotate_postback_key():
+    """New secret. The old postback URL stops working, so paste the new one into Monetag right after."""
+    return await _postback_info(rotate=True)
 
 
 @router.put("", dependencies=[rate_limit("ads-save", 30)])
@@ -42,4 +60,4 @@ async def save(b: AdsIn):
     except ads_core.AdsError as e:
         raise HTTPException(422, str(e))
     await update_settings({"ads": clean})
-    return {"config": clean, "stats": await _stats()}
+    return {"config": clean, "stats": await _stats(), "postback": await _postback_info()}

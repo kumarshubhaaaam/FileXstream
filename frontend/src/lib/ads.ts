@@ -2,6 +2,7 @@ import { api } from "./api";
 import type { AdsConfig } from "./types";
 
 type Handler = (arg?: unknown) => Promise<unknown>;
+const sleep = <T,>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms));
 let handler: Handler | null = null;
 let handlerZone = "";
 
@@ -38,11 +39,18 @@ export async function showWatchAd(cfg?: AdsConfig | null): Promise<void> {
   if (!due || cooling) { save(st); report("skipped"); return; }
   report("requested");
   try {
+    // ymid = id of this ad attempt. Monetag sends it back in the server-to-server postback, which is how
+    // the admin panel can show verified (paid) views. If the request is slow or fails, the ad still runs.
+    const ymid = await Promise.race([api.adStart().then((r) => r.ymid).catch(() => null), sleep(1500, null)]);
+    const opts = { ...(ymid ? { ymid } : {}), requestVar: "watch" };
     const show = await getHandler(cfg.zone_id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = show(cfg.format === "pop" ? { type: "pop", ...opts } : opts);
+    run.catch(() => {}); // a late rejection after the timeout must not surface as an unhandled error
     await Promise.race([
-      cfg.format === "pop" ? show("pop") : show(),
-      new Promise((_, rej) => setTimeout(() => rej(new Error("ad timeout")), cfg.timeout_s * 1000)),
-    ]);
+      run,
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("ad timeout")), cfg.timeout_s * 1000); }),
+    ]).finally(() => clearTimeout(timer));
     st.last = Date.now(); save(st); report("completed");
   } catch {
     save(st); report("failed");

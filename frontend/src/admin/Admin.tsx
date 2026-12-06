@@ -167,6 +167,18 @@ function AdsView() {
     finally { setBusy(false); reload(); }
   };
   const w = data.stats.week, t = data.stats.today;
+  const pb = data.postback as { url: string; needs_public_url: boolean };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(pb.url); setNote({ ok: true, text: "Postback URL copied. Paste it in Monetag → Postbacks." }); }
+    catch { setNote({ ok: false, text: "Copy failed. Long-press the field and copy it manually." }); }
+  };
+  const rotate = async () => {
+    if (!confirm("Create a new secret? The old postback URL stops working until you paste the new one into Monetag.")) return;
+    setBusy(true);
+    try { await adminApi.call("POST", "/ads/postback-key"); setNote({ ok: true, text: "New URL created. Paste it in Monetag now." }); }
+    catch (e) { setNote({ ok: false, text: (e as Error).message }); }
+    finally { setBusy(false); reload(); }
+  };
   return (
     <>
       {note && <p className={note.ok ? "sub" : "err"}>{note.text}</p>}
@@ -190,11 +202,32 @@ function AdsView() {
           <div style={{ display: "flex", gap: 8 }}><button className="btn sm" disabled={busy} onClick={() => save()}>Save settings</button></div>
         </div>
       </div>
+      <div className="panel"><h2>Monetag postback</h2>
+        <div className="pad form">
+          {pb.needs_public_url
+            ? <p className="err">Set PUBLIC_URL in your server environment first, then reload this page.</p>
+            : <>
+              <label className="hint">Paste this in Monetag → your Mini App → Postbacks (Rewarded Interstitial zone). It keeps the secret, so don't share it.</label>
+              <input className="in mono" readOnly value={pb.url} onFocus={(e) => e.currentTarget.select()} />
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn sm" disabled={busy} onClick={copy}>Copy URL</button>
+                <button className="btn danger sm" disabled={busy} onClick={rotate}>New secret</button>
+              </div>
+            </>}
+          <p className="hint">Monetag calls this URL from its server after every ad. It gives you verified views, paid (valued) views and estimated earnings below, and these can't be faked from the app.</p>
+        </div>
+      </div>
       <div className="panel"><h2>Results</h2>
         {[["Today", t], ["Last 7 days", w]].map(([label, x]: any) => (
-          <div className="cell" key={label}><span className="k">{label}</span>
-            <span className="mono">{x.requested} requested · {x.completed} watched · {x.failed} failed · {x.skipped} skipped{x.completion_rate !== null ? ` · ${x.completion_rate}% completed` : ""}</span></div>))}
-        <div className="pad"><p className="hint">Earnings are in your Monetag dashboard. A video only starts after the ad finishes, closes, fails or times out, so a bad ad never blocks playback.</p></div>
+          <div key={label}>
+            <div className="cell"><span className="k">{label} · in app</span>
+              <span className="mono">{x.requested} requested · {x.completed} watched · {x.failed} failed · {x.skipped} skipped{x.completion_rate !== null ? ` · ${x.completion_rate}% completed` : ""}</span></div>
+            <div className="cell"><span className="k">{label} · Monetag confirmed</span>
+              <span className="mono">{x.pb_impressions} views · {x.pb_valued} paid · {x.pb_not_valued} unpaid · {x.pb_clicks} clicks{x.valued_rate !== null ? ` · ${x.valued_rate}% paid` : ""} · ≈${Number(x.pb_revenue).toFixed(4)}</span></div>
+          </div>))}
+        {(w.pb_unmatched > 0 || w.pb_mismatch > 0) && <div className="pad"><p className="hint">{w.pb_unmatched} postbacks had an unknown ymid and {w.pb_mismatch} belonged to a different user. They were ignored.</p></div>}
+        {!w.pb_impressions && w.completed > 0 && <div className="pad"><p className="err">Ads are being watched but Monetag has not confirmed any. Check that the postback URL above is pasted in Monetag.</p></div>}
+        <div className="pad"><p className="hint">Earnings shown are Monetag's estimate; your Monetag dashboard is the final number. A video only starts after the ad finishes, closes, fails or times out, so a bad ad never blocks playback.</p></div>
       </div>
     </>
   );

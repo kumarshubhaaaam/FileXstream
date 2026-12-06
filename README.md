@@ -46,6 +46,16 @@ The delivery request path defaults to `SAVEFILES_PLAY_PATH=/file/direct_link?fil
 
 Tests: `cd backend && python -m unittest discover -s tests`.
 
+## 2b. Monetag ads + postback
+
+1. `/admin` → **Ads**: enter the **main zone ID** of your Telegram Mini App (Rewarded Interstitial), pick the format, turn ads on.
+2. In the same page, under **Monetag postback**, press **Copy URL** and paste it in Monetag → your Mini App → **Postbacks**. `PUBLIC_URL` must be set, since the URL is built from it.
+3. How it works: before every ad the app asks `/api/ads/start` for a one-time `ymid` and passes it to the Monetag SDK (`show({ ymid, requestVar: "watch" })`). Monetag then calls `/api/ads/postback` from its own server with that `ymid`, `event_type` (impression / click), `reward_event_type` (valued / not_valued) and `estimated_price`.
+4. The **Results** panel shows both numbers side by side: what the app saw (watched / failed) and what Monetag confirmed (views, paid views, clicks, estimated earnings). The postback can't be faked from the browser, and each `ymid` is counted once, so Monetag retries never double count.
+5. The URL contains a secret key. If it leaks, press **New secret** and paste the new URL in Monetag. Unknown `ymid`s and a `telegram_id` that doesn't match the user who started the ad are ignored and counted separately.
+
+Ads never block the video: if the ad fails, has no fill or times out, playback just starts.
+
 ## 3. Run
 
 ### Docker Compose (VPS)

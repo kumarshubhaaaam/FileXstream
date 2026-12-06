@@ -120,6 +120,7 @@ async def wipe_user_data(tg_id: int):
 async def read_settings():
     s = await get_settings(fresh=True)
     s["provider_names"] = PROVIDERS
+    s.pop("ads_postback_key", None)
     return s
 
 

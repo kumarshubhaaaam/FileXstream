@@ -24,6 +24,8 @@ async def ensure_indexes() -> None:
     await db.failures.create_index("created_at")
     await db.reports.create_index("created_at")
     await db.announcements.create_index("created_at")
+    # One row per ad attempt (ymid). Monetag postbacks arrive within minutes; keep 30 days for reconciliation.
+    await db.ad_sessions.create_index("created_at", expireAfterSeconds=30 * 86400)
 
 
 async def ping() -> bool:
