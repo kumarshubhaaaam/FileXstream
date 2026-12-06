@@ -150,14 +150,18 @@ async def _fetch_json(cfg: dict, path_tpl: str, code: str | None = None):
         raise SFError("The SaveFiles API address is not allowed", "blocked")
     except httpx.TimeoutException:
         raise SFError("SaveFiles took too long to respond", "timeout")
-    except Exception:
-        raise SFError("SaveFiles could not be reached", "unreachable")
+    except Exception as e:
+        # type name only (never the message, which could contain the URL/key) so the admin can diagnose
+        raise SFError(f"SaveFiles could not be reached ({type(e).__name__})", "unreachable")
+    html = body.lstrip()[:1] == b"<"
     if resp.status_code == 429:
         raise SFError("SaveFiles is rate limiting requests, try again shortly", "rate_limited")
     if resp.status_code in (401, 403):
+        if html:
+            raise SFError(f"Request blocked by SaveFiles' protection (HTTP {resp.status_code}, HTML page)", "provider_blocked")
         raise SFError("The SaveFiles API key was rejected", "invalid_key")
     if resp.status_code >= 500:
-        raise SFError("SaveFiles returned an error", "unreachable")
+        raise SFError(f"SaveFiles returned an error (HTTP {resp.status_code})", "unreachable")
     if len(body) >= READ_LIMIT:
         raise SFError("SaveFiles returned an unexpected response", "malformed")
     try:
