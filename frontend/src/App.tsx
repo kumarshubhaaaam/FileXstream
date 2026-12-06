@@ -97,7 +97,7 @@ export default function App() {
       if (pb.credits !== undefined) setCredits(pb.credits);
       setPlayback(pb);
       tg.haptic("success");
-      if (ads && pb.credits !== undefined && pb.credits > 0) toast(`${pb.credits} free video${pb.credits === 1 ? "" : "s"} left`);
+      if (ads && pb.credits !== undefined && pb.credits > 0) toast(`${pb.credits} more video${pb.credits === 1 ? "" : "s"} free`);
     } catch (e) {
       tg.haptic("error");
       if (e instanceof ApiError && e.code === "ad_required") { setCredits(0); setGate(url); }

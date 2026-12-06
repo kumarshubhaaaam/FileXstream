@@ -98,6 +98,12 @@ img { display: block; max-width: 100%; }
 .btn.block { width: 100%; margin-top: 12px; }
 .btn.ghost { background: var(--surface-2); color: var(--text); font-weight: 500; }
 .btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--line); font-weight: 500; }
+.btn.stack { flex-direction: column; gap: 3px; height: 60px; }
+.btn.stack .row { display: inline-flex; align-items: center; gap: 8px; }
+.btn .free { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; opacity: 0.85; letter-spacing: 0; }
+.btn .dots { display: inline-flex; gap: 3px; }
+.btn .dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.28; }
+.btn .dots i.on { opacity: 1; }
 .btn.sm { height: 36px; padding: 0 14px; font-size: 13.5px; }
 .chip-btn { height: 38px; padding: 0 12px; border-radius: var(--r-s); font-size: 13.5px; font-weight: 500; color: var(--text);
   background: var(--surface-2); display: inline-flex; align-items: center; gap: 6px; transition: transform 0.12s; }

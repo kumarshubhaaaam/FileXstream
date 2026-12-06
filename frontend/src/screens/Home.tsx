@@ -70,9 +70,14 @@ export default function Home({ me, config, credits, unlocking, onUnlock, history
             <Lock size={17} strokeWidth={2} />{unlocking ? "Loading ad…" : `Watch 1 ad to unlock ${config.ads.videos_per_ad} video${config.ads.videos_per_ad === 1 ? "" : "s"}`}
           </button>
         )}
-        {config?.ads && credits > 0 && <p className="sub" style={{ marginTop: 10 }}>{credits} free video{credits === 1 ? "" : "s"} left</p>}
-        <button className={`btn block${config?.ads && credits <= 0 ? " ghost" : ""}`} onClick={go} disabled={busy || !url.trim()}>
-          <Play size={17} strokeWidth={2} fill="currentColor" />{busy ? "Preparing…" : "Start Streaming"}
+        <button className={`btn block${config?.ads && credits <= 0 ? " ghost" : config?.ads ? " stack" : ""}`} onClick={go} disabled={busy || !url.trim()}>
+          <span className="row"><Play size={17} strokeWidth={2} fill="currentColor" />{busy ? "Preparing…" : "Start Streaming"}</span>
+          {config?.ads && credits > 0 && (
+            <span className="free">
+              {credits <= 8 && <span className="dots" aria-hidden>{Array.from({ length: Math.min(Math.max(config.ads.videos_per_ad, credits), 8) }, (_, i) => <i key={i} className={i < credits ? "on" : ""} />)}</span>}
+              You can watch {credits} more video{credits === 1 ? "" : "s"} free
+            </span>
+          )}
         </button>
       </section>
 
