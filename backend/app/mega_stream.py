@@ -24,7 +24,7 @@ def _http() -> httpx.AsyncClient:
     if _client is None:
         _client = httpx.AsyncClient(timeout=httpx.Timeout(25, connect=8), trust_env=False,
                                     limits=httpx.Limits(max_connections=40, max_keepalive_connections=20),
-                                    headers={"User-Agent": "FileXStrem/1.0"})
+                                    headers={"User-Agent": "FileXStream/1.0"})
     return _client
 
 

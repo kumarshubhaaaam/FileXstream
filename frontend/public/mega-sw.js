@@ -1,4 +1,4 @@
-/* File XStrem: Mega streaming service worker.
+/* File XStream: Mega streaming service worker.
  *
  * Mega files are AES-128-CTR encrypted and the key is part of the link. The <video> element asks this worker for
  * /__mega/<sid>.mp4 with Range headers; the worker pulls ciphertext ranges straight from Mega's storage servers

@@ -33,7 +33,7 @@ def webapp_url(link: str | None = None) -> str:
 
 def launch_keyboard(link: str | None = None) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Launch File XStrem", web_app=WebAppInfo(url=webapp_url(link)))
+        InlineKeyboardButton(text="Launch File XStream", web_app=WebAppInfo(url=webapp_url(link)))
     ]])
 
 
@@ -42,7 +42,7 @@ async def configure_menu_button(bot: Bot) -> None:
     await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
         text=settings.menu_button_text, web_app=WebAppInfo(url=webapp_url())))
     await bot.set_my_commands([
-        BotCommand(command="start", description="Launch File XStrem"),
+        BotCommand(command="start", description="Launch File XStream"),
         BotCommand(command="help", description="How it works"),
     ])
     log.info("Menu button configured -> %s", webapp_url())
@@ -52,8 +52,8 @@ async def configure_menu_button(bot: Bot) -> None:
 async def on_start(message: Message) -> None:
     name = message.from_user.first_name if message.from_user else "there"
     await message.answer(
-        f"<b>File XStrem</b>\n\nWelcome, {name}. Paste a video link and watch it right here in Telegram. "
-        "Tap <b>Open XStrem</b> beside the message field any time.",
+        f"<b>File XStream</b>\n\nWelcome, {name}. Paste a video link and watch it right here in Telegram. "
+        "Tap <b>Open XStream</b> beside the message field any time.",
         reply_markup=launch_keyboard(),
     )
 

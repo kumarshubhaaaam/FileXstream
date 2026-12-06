@@ -45,7 +45,7 @@ class Settings:
     bot_token: str = os.getenv("BOT_TOKEN", "")
     bot_mode: str = os.getenv("BOT_MODE", "polling")  # polling | webhook | off
     webhook_secret: str = os.getenv("WEBHOOK_SECRET", "")
-    menu_button_text: str = os.getenv("MENU_BUTTON_TEXT", "Open XStrem")
+    menu_button_text: str = os.getenv("MENU_BUTTON_TEXT", "Open XStream")
     init_data_max_age: int = _int("INIT_DATA_MAX_AGE", 86400)
 
     # Admin

@@ -140,7 +140,7 @@ async def safe_request(method: str, url: str, headers: dict | None = None, timeo
         ip = ips[0]
         ip_host = f"[{ip}]" if ":" in ip else ip
         pinned = parts._replace(netloc=f"{ip_host}:{port}").geturl()
-        hdrs = {"Host": parts.netloc.split("@")[-1], "User-Agent": "FileXStrem/1.0", **(headers or {})}
+        hdrs = {"Host": parts.netloc.split("@")[-1], "User-Agent": "FileXStream/1.0", **(headers or {})}
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False,
                                      verify=True) as client:
             req = client.build_request(method, pinned, headers=hdrs,

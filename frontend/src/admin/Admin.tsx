@@ -306,7 +306,7 @@ function Login({ onDone }: { onDone: () => void }) {
   };
   return (
     <form className="login form" onSubmit={submit}>
-      <div className="wordmark" style={{ marginBottom: 18 }}><Logo size={34} />File<i>/</i>XStrem <i>Admin</i></div>
+      <div className="wordmark" style={{ marginBottom: 18 }}><Logo size={40} />File XStream <i>Admin</i></div>
       <input className="in" placeholder="Username" autoComplete="username" value={u} onChange={(e) => setU(e.target.value)} />
       <input className="in" placeholder="Password" type="password" autoComplete="current-password" value={p} onChange={(e) => setP(e.target.value)} />
       {err && <div className="err">{err}</div>}
@@ -323,14 +323,14 @@ export default function Admin() {
   return (
     <div className="adm">
       <aside className="adm-side">
-        <div className="wordmark"><Logo size={26} />File<i>/</i>XStrem</div>
+        <div className="wordmark"><Logo size={32} />File XStream</div>
         {NAV.map(({ id, label, icon: I }) => <button key={id} className="adm-nav" aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}><I size={17} strokeWidth={1.75} />{label}</button>)}
         <div style={{ flex: 1 }} />
         <button className="adm-nav" onClick={() => { adminApi.setToken(""); setAuthed(false); }}><LogOut size={17} strokeWidth={1.75} />Sign out</button>
       </aside>
       <main className="adm-main">
         <h1>{titles[view]}</h1>
-        <p className="sub"><Activity size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />Live data from your File XStrem backend</p>
+        <p className="sub"><Activity size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />Live data from your File XStream backend</p>
         {view === "overview" && <Overview />}
         {view === "users" && <UsersView />}
         {view === "providers" && <ProvidersView />}

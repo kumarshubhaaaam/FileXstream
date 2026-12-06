@@ -49,7 +49,7 @@ export default function Home({ me, config, credits, unlocking, onUnlock, history
   return (
     <div className="screen">
       <div className="topbar">
-        <div className="wordmark"><Logo size={30} />File<i>/</i>XStrem</div>
+        <div className="wordmark"><Logo size={40} />File XStream</div>
         <button onClick={() => goto("profile")} aria-label="Profile"><Avatar me={me} /></button>
       </div>
 
@@ -71,7 +71,7 @@ export default function Home({ me, config, credits, unlocking, onUnlock, history
           </button>
         )}
         <button className={`btn block${config?.ads && credits <= 0 ? " ghost" : config?.ads ? " stack" : ""}`} onClick={go} disabled={busy || !url.trim()}>
-          <span className="row"><Play size={17} strokeWidth={2} fill="currentColor" />{busy ? "Preparing…" : "Start Streaming"}</span>
+          <span className="btn-row"><Play size={17} strokeWidth={2} fill="currentColor" />{busy ? "Preparing…" : "Start Streaming"}</span>
           {config?.ads && credits > 0 && (
             <span className="free">
               {credits <= 8 && <span className="dots" aria-hidden>{Array.from({ length: Math.min(Math.max(config.ads.videos_per_ad, credits), 8) }, (_, i) => <i key={i} className={i < credits ? "on" : ""} />)}</span>}

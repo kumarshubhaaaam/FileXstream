@@ -58,7 +58,7 @@ async def lifespan(app: FastAPI):
         await get_bot().session.close()
 
 
-app = FastAPI(title="File XStrem", lifespan=lifespan, docs_url=None if not settings.dev else "/docs", redoc_url=None)
+app = FastAPI(title="File XStream", lifespan=lifespan, docs_url=None if not settings.dev else "/docs", redoc_url=None)
 app.include_router(api.router)
 app.include_router(ads_postback.router)
 app.include_router(mega_stream.router)

@@ -69,7 +69,7 @@ export default function App() {
         applyTheme(user.prefs?.theme ?? "auto");
         loadLists();
       } catch (e) {
-        setFatal(e instanceof ApiError ? e.message : "Couldn't reach File XStrem. Please try again.");
+        setFatal(e instanceof ApiError ? e.message : "Couldn't reach File XStream. Please try again.");
       }
     })();
     const onTheme = () => applyTheme(prefsRef.current.theme);
@@ -162,7 +162,7 @@ export default function App() {
     try { await api.clearHistory(); setHistory([]); toast("History cleared"); } catch { toast("Couldn't clear history"); }
   };
 
-  if (fatal) return <div className="center-screen"><div><div className="wordmark" style={{ justifyContent: "center", marginBottom: 14 }}><Logo size={40} />File<i>/</i>XStrem</div><p className="sub">{fatal}</p></div></div>;
+  if (fatal) return <div className="center-screen"><div><div className="wordmark" style={{ justifyContent: "center", marginBottom: 14 }}><Logo size={48} />File XStream</div><p className="sub">{fatal}</p></div></div>;
   if (config?.maintenance) return <div className="center-screen"><div><Wrench size={28} strokeWidth={1.5} style={{ margin: "0 auto 14px", color: "var(--text-2)" }} /><h1 className="h-title" style={{ marginBottom: 8 }}>Under maintenance</h1><p className="sub">{config.maintenance_message}</p></div></div>;
 
   return (

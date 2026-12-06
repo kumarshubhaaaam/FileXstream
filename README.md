@@ -1,4 +1,4 @@
-# File XStrem
+# File XStream
 
 A Telegram Mini App for streaming video links inside Telegram. Paste a link, press play.
 
@@ -34,9 +34,9 @@ Links without a file extension are detected by a headers-only probe (first 1 KB)
 
 1. In Telegram, open **@BotFather** → `/newbot`, copy the token into `BOT_TOKEN`.
 2. Deploy first (below) so you have an HTTPS URL, then set `PUBLIC_URL`.
-3. **Menu button:** configured automatically on every start via `setChatMenuButton` + `MenuButtonWebApp` with the text `Open XStrem`. Nothing to do in BotFather.
+3. **Menu button:** configured automatically on every start via `setChatMenuButton` + `MenuButtonWebApp` with the text `Open XStream`. Nothing to do in BotFather.
 4. **Main Mini App** (BotFather has no API for this, so it's a one-time manual step): BotFather → `/mybots` → your bot → **Bot Settings → Configure Mini App → Enable Mini App**, set the URL to `PUBLIC_URL`. Optionally `/newapp` to get a direct `t.me/<bot>/<app>` link.
-5. `/start` shows the **Launch File XStrem** inline button. Sending the bot any link replies with a button that opens the player on that link.
+5. `/start` shows the **Launch File XStream** inline button. Sending the bot any link replies with a button that opens the player on that link.
 
 ## 2. SaveFiles
 

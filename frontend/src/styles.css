@@ -57,7 +57,7 @@ img { display: block; max-width: 100%; }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* ---------- type */
-.wordmark { font-weight: 750; font-size: 17px; letter-spacing: -0.03em; display: flex; align-items: center; gap: 8px; }
+.wordmark { font-weight: 750; font-size: 18px; letter-spacing: -0.03em; display: flex; align-items: center; gap: 10px; }
 .wordmark i { font-style: normal; color: var(--text-2); font-weight: 500; }
 .h-hero { font-size: 34px; line-height: 1.08; font-weight: 700; letter-spacing: -0.035em; text-wrap: balance; }
 .h-title { font-size: 26px; line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; }
@@ -94,12 +94,12 @@ img { display: block; max-width: 100%; }
   transition: transform 0.12s ease, opacity 0.15s;
 }
 .btn:active { transform: scale(0.97); }
-.btn:disabled { opacity: 0.4; cursor: default; }
+.btn:disabled { background: var(--surface-2); color: var(--text-2); opacity: 1; cursor: default; }
 .btn.block { width: 100%; margin-top: 12px; }
 .btn.ghost { background: var(--surface-2); color: var(--text); font-weight: 500; }
 .btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--line); font-weight: 500; }
 .btn.stack { flex-direction: column; gap: 3px; height: 60px; }
-.btn.stack .row { display: inline-flex; align-items: center; gap: 8px; }
+.btn.stack .btn-row { display: inline-flex; align-items: center; gap: 8px; }
 .btn .free { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; opacity: 0.85; letter-spacing: 0; }
 .btn .dots { display: inline-flex; gap: 3px; }
 .btn .dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.28; }
