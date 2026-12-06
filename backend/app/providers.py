@@ -61,7 +61,7 @@ def _host(url: str) -> str:
 def detect_provider(url: str) -> str | None:
     host = _host(url)
     path = urlsplit(url).path.lower()
-    if host in settings.savefiles_hosts:
+    if host in settings.savefiles_hosts or host in settings.savefiles_embed_hosts:
         return "savefiles"
     if host in ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"):
         return "youtube"

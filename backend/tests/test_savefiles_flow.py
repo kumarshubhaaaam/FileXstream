@@ -200,6 +200,14 @@ class Flow(unittest.TestCase):
         run(savefiles.add_video(LINK)); run(savefiles.set_approval("ABCD1234", True))
         self.assertEqual(code_of(), "blocked")
 
+    def test_pasted_embed_link_is_treated_as_savefiles(self):
+        reset(); run(savefiles.save_config({"mode": "embed"}))
+        EMB = "https://streamhls.to/e/ABCD1234"
+        self.assertEqual(code_of(EMB), "unapproved")
+        run(savefiles.add_video(EMB, "Clip")); run(savefiles.set_approval("ABCD1234", True))
+        self.assertEqual(run(resolve(EMB, {})).src, EMB)
+        self.assertEqual(run(resolve(LINK, {})).src, EMB)  # same video via the savefiles link
+
     def test_invalid_link(self):
         reset(); self.assertEqual(code_of("https://savefiles.com/a$"), "invalid_code")
 
