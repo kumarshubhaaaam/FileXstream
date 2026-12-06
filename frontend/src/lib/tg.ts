@@ -52,10 +52,9 @@ export const tg = {
     try { if (w?.isFullscreen) w.exitFullscreen(); } catch { /* noop */ }
     try { if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* noop */ }
   },
+  // Telegram's own lockOrientation() freezes the *current* orientation (portrait), so only the standard API is used.
   async lockLandscape() {
-    const w = wa();
-    try { if (w?.lockOrientation && w.isVersionAtLeast?.("8.0")) { w.lockOrientation(); return; } } catch { /* noop */ }
-    try { await (screen.orientation as any)?.lock?.("landscape"); } catch { /* unsupported */ }
+    try { await (screen.orientation as any)?.lock?.("landscape"); } catch { /* unsupported (e.g. iOS): rotation then follows the device */ }
   },
   unlockOrientation() {
     const w = wa();

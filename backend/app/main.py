@@ -32,6 +32,10 @@ CSP = "; ".join([
     "base-uri 'none'", "object-src 'none'",
 ])
 
+# The YouTube / Vimeo embeds need fullscreen (and autoplay / PiP) delegated to them, or their own fullscreen button does nothing.
+_EMBEDS = '"https://www.youtube-nocookie.com" "https://player.vimeo.com"'
+PERMISSIONS_POLICY = ", ".join(f"{f}=(self {_EMBEDS})" for f in ("autoplay", "fullscreen", "picture-in-picture"))
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -89,7 +93,7 @@ async def security_headers(request: Request, call_next):
     resp.headers["Content-Security-Policy"] = await _csp_for(request.url.path)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
-    resp.headers["Permissions-Policy"] = "autoplay=(self), fullscreen=(self), picture-in-picture=(self)"
+    resp.headers["Permissions-Policy"] = PERMISSIONS_POLICY
     if request.url.path.startswith("/assets/"):
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     elif request.url.path == "/mega-sw.js":

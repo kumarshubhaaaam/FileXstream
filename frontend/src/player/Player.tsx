@@ -280,7 +280,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
     const el = root.current!;
     await tg.enterFullscreen(el);
     setFs(true);
-    tg.lockLandscape();
+    if (ar >= 1) tg.lockLandscape(); // wide video: rotate to landscape; portrait video stays as the device is held
   };
   const togglePip = async () => {
     const v: any = vid.current; if (!v) return;
@@ -394,10 +394,11 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
 
   if (isEmbed) {
     return (
-      <div className="player" ref={root}>
+      <div className={`player${fs ? " fs" : ""}`} ref={root}>
         <div className="p-top" style={{ background: "#000" }}>
           <button className="p-btn" onClick={onClose} aria-label="Close"><ChevronDown size={26} strokeWidth={1.75} /></button>
           <div className="meta-block"><div className="t trunc">{title}</div><div className="meta">{PROVIDER_LABEL[pb.provider]} player</div></div>
+          <button className="p-btn" onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"}>{fs ? <Minimize size={22} strokeWidth={1.75} /> : <Maximize size={22} strokeWidth={1.75} />}</button>
         </div>
         <div className="stage"><iframe src={pb.src} title={title} allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" /></div>
         {below}
