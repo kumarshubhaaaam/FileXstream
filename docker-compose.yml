@@ -1,0 +1,21 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017}
+    depends_on:
+      - mongo
+    ports:
+      - "8000:8000"   # put Caddy/nginx with HTTPS in front (see README)
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    # Not published to the host. Add auth before exposing it anywhere.
+
+volumes:
+  mongo_data:

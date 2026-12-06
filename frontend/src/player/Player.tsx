@@ -1,0 +1,418 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import {
+  Bookmark, Captions, ChevronDown, Flag, Gauge, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw,
+  RotateCw, Settings2, Volume2, VolumeX,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Sheet } from "../components/ui";
+import { fmtTime, hostOf, PROVIDER_LABEL } from "../lib/format";
+import { tg } from "../lib/tg";
+import type { Playback, Prefs } from "../lib/types";
+
+interface Props {
+  pb: Playback;
+  prefs: Prefs;
+  saved: boolean;
+  onToggleSave: () => void;
+  onClose: () => void;
+  onProgress: (position: number, duration: number) => void;
+  onFail: (message: string) => void;
+  onReport: (reason: string) => void;
+}
+
+interface Level { index: number; label: string }
+interface Track { id: number; label: string }
+type SheetKind = "quality" | "speed" | "subs" | "report" | null;
+
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const REASONS: [string, string][] = [["illegal", "Illegal content"], ["adult", "Adult / not age-appropriate"], ["copyright", "Copyright"], ["harmful", "Harmful or abusive"], ["other", "Something else"]];
+
+export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProgress, onFail, onReport }: Props) {
+  const root = useRef<HTMLDivElement>(null);
+  const vid = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<any>(null);
+  const dashRef = useRef<any>(null);
+  const hideTimer = useRef<number>(0);
+  const tapRef = useRef({ t: 0, side: 0, timer: 0 });
+  const retries = useRef(0);
+  const lastTime = useRef(pb.resume_at || 0);
+  const [attempt, setAttempt] = useState(0);
+
+  const [playing, setPlaying] = useState(false);
+  const [cur, setCur] = useState(0);
+  const [dur, setDur] = useState(pb.duration || 0);
+  const [buffered, setBuffered] = useState(0);
+  const [buffering, setBuffering] = useState(pb.kind !== "embed");
+  const [show, setShow] = useState(true);
+  const [error, setError] = useState<string | null>(pb.mixed_content ? "This source uses an insecure (http) connection, which Telegram blocks. Ask the host for an https link." : null);
+  const [speed, setSpeed] = useState(prefs.speed);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [levels, setLevels] = useState<Level[]>([]);
+  const [level, setLevel] = useState(-1);
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [track, setTrack] = useState(-1);
+  const [fs, setFs] = useState(false);
+  const [pip, setPip] = useState(false);
+  const [sheet, setSheet] = useState<SheetKind>(null);
+  const [fx, setFx] = useState<{ side: "l" | "r"; n: number } | null>(null);
+  const [drag, setDrag] = useState<number | null>(null);
+
+  const isEmbed = pb.kind === "embed";
+  const canPip = typeof document !== "undefined" && (document as any).pictureInPictureEnabled && !isEmbed;
+
+  // -------- controls visibility
+  const poke = useCallback(() => {
+    setShow(true);
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setShow(false), 3200);
+  }, []);
+  useEffect(() => { if (!playing || sheet || drag !== null) { window.clearTimeout(hideTimer.current); setShow(true); } else poke(); }, [playing, sheet, drag, poke]);
+  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+
+  // -------- engine
+  useEffect(() => {
+    const v = vid.current;
+    if (!v || isEmbed || pb.mixed_content) return;
+    let dead = false;
+    setError(null);
+    setBuffering(true);
+    setLevels([]); setTracks([]); setLevel(-1); setTrack(-1);
+    const startAt = lastTime.current;
+
+    const fail = (msg: string) => { if (!dead) { setError(msg); setBuffering(false); onFail(msg); } };
+    const applyDefaultQuality = (list: Level[], set: (i: number) => void) => {
+      if (prefs.quality === "auto") return;
+      const want = parseInt(prefs.quality, 10);
+      const nums = list.map((l) => ({ l, h: parseInt(l.label, 10) })).filter((x) => !isNaN(x.h));
+      if (!nums.length) return;
+      const best = nums.filter((x) => x.h <= want).sort((a, b) => b.h - a.h)[0] ?? nums.sort((a, b) => a.h - b.h)[0];
+      set(best.l.index); setLevel(best.l.index);
+    };
+
+    (async () => {
+      try {
+        if (pb.kind === "native") {
+          v.src = pb.src;
+        } else if (pb.kind === "hls") {
+          const Hls = (await import("hls.js")).default;
+          if (dead) return;
+          if (Hls.isSupported()) {
+            const hls = new Hls({ maxBufferLength: 30, startPosition: startAt || -1, enableWorker: true });
+            hlsRef.current = hls;
+            hls.on(Hls.Events.MANIFEST_PARSED, (_: any, d: any) => {
+              const list: Level[] = d.levels.map((l: any, i: number) => ({ index: i, label: l.height ? `${l.height}p` : `${Math.round(l.bitrate / 1000)}k` }))
+                .sort((a: Level, b: Level) => parseInt(b.label) - parseInt(a.label));
+              setLevels(list);
+              applyDefaultQuality(list, (i) => { hls.currentLevel = i; });
+            });
+            hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_: any, d: any) =>
+              setTracks(d.subtitleTracks.map((t: any, i: number) => ({ id: i, label: t.name || t.lang || `Track ${i + 1}` }))));
+            hls.on(Hls.Events.ERROR, (_: any, data: any) => {
+              if (!data.fatal) return;
+              if (data.type === Hls.ErrorTypes.NETWORK_ERROR && retries.current < 3) { retries.current++; hls.startLoad(); }
+              else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && retries.current < 3) { retries.current++; hls.recoverMediaError(); }
+              else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) fail("The stream could not be loaded. The host may block playback from other sites, or the link has expired.");
+              else fail("This stream could not be played on your device.");
+            });
+            hls.loadSource(pb.src);
+            hls.attachMedia(v);
+          } else if (v.canPlayType("application/vnd.apple.mpegurl")) {
+            v.src = pb.src;
+          } else fail("HLS playback isn't supported on this device.");
+        } else if (pb.kind === "dash") {
+          const mod: any = await import("dashjs");
+          if (dead) return;
+          const dashjs = mod.default ?? mod;
+          const p = dashjs.MediaPlayer().create();
+          dashRef.current = p;
+          p.updateSettings({ streaming: { buffer: { fastSwitchEnabled: true } } });
+          p.on("streamInitialized", () => {
+            const list: Level[] = (p.getBitrateInfoListFor("video") || []).map((b: any) => ({ index: b.qualityIndex, label: b.height ? `${b.height}p` : `${Math.round(b.bitrate / 1000)}k` }))
+              .sort((a: Level, b: Level) => parseInt(b.label) - parseInt(a.label));
+            setLevels(list);
+            applyDefaultQuality(list, (i) => { p.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false } } } }); p.setQualityFor("video", i); });
+            const txt = p.getTracksFor("text") || [];
+            setTracks(txt.map((t: any, i: number) => ({ id: i, label: t.labels?.[0]?.text || t.lang || `Track ${i + 1}` })));
+          });
+          p.on("error", (e: any) => {
+            if (retries.current < 2) { retries.current++; p.attachSource(pb.src); }
+            else fail(e?.error?.code === 25 || e?.error?.code === 27 ? "The stream is protected or blocked from playing here." : "This stream could not be played.");
+          });
+          p.initialize(v, pb.src, prefs.autoplay);
+          if (startAt) p.seek(startAt);
+        }
+        if (pb.kind !== "dash") {
+          const seekStart = () => { if (startAt && isFinite(v.duration)) v.currentTime = startAt; };
+          v.addEventListener("loadedmetadata", seekStart, { once: true });
+        }
+        v.playbackRate = speed;
+        if (prefs.autoplay && pb.kind !== "dash") v.play().catch(() => setPlaying(false));
+      } catch {
+        fail("The player could not be started.");
+      }
+    })();
+
+    return () => {
+      dead = true;
+      try { hlsRef.current?.destroy(); } catch { /* noop */ }
+      try { dashRef.current?.reset(); } catch { /* noop */ }
+      hlsRef.current = null; dashRef.current = null;
+      v.removeAttribute("src"); v.load();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pb.src, attempt]);
+
+  // -------- element events
+  useEffect(() => {
+    const v = vid.current;
+    if (!v || isEmbed) return;
+    const on = (ev: string, fn: () => void) => { v.addEventListener(ev, fn); return () => v.removeEventListener(ev, fn); };
+    const offs = [
+      on("play", () => setPlaying(true)),
+      on("pause", () => { setPlaying(false); onProgress(v.currentTime, v.duration || 0); }),
+      on("waiting", () => setBuffering(true)),
+      on("playing", () => { setBuffering(false); retries.current = 0; }),
+      on("canplay", () => setBuffering(false)),
+      on("seeking", () => setBuffering(true)),
+      on("seeked", () => setBuffering(false)),
+      on("durationchange", () => isFinite(v.duration) && setDur(v.duration)),
+      on("volumechange", () => { setVolume(v.volume); setMuted(v.muted); }),
+      on("ratechange", () => setSpeed(v.playbackRate)),
+      on("timeupdate", () => {
+        lastTime.current = v.currentTime;
+        setCur(v.currentTime);
+        const b = v.buffered;
+        for (let i = 0; i < b.length; i++) if (b.start(i) <= v.currentTime && b.end(i) >= v.currentTime) setBuffered(b.end(i));
+      }),
+      on("enterpictureinpicture", () => setPip(true)),
+      on("leavepictureinpicture", () => setPip(false)),
+      on("ended", () => { setPlaying(false); onProgress(v.duration, v.duration); }),
+      on("addtrack", () => syncNativeTracks()),
+      on("error", () => {
+        if (pb.kind === "dash" || hlsRef.current) return; // handled by the engine
+        if (retries.current < 1) { retries.current++; setAttempt((a) => a + 1); return; }
+        const msg = v.error?.code === 4 ? "This format isn't supported, or the host blocks playback from here." : "Playback failed. Check your connection and try again.";
+        setError(msg); setBuffering(false); onFail(msg);
+      }),
+    ];
+    const syncNativeTracks = () => {
+      if (hlsRef.current || dashRef.current) return;
+      const list: Track[] = [];
+      for (let i = 0; i < v.textTracks.length; i++) { const t = v.textTracks[i]; if (t.kind === "subtitles" || t.kind === "captions") list.push({ id: i, label: t.label || t.language || `Track ${i + 1}` }); }
+      setTracks(list);
+    };
+    return () => offs.forEach((f) => f());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEmbed, pb.src]);
+
+  // -------- progress persistence
+  useEffect(() => {
+    const flush = () => { const v = vid.current; if (v && !isEmbed && isFinite(v.duration) && v.currentTime > 1) onProgress(v.currentTime, v.duration); };
+    const iv = window.setInterval(() => { if (vid.current && !vid.current.paused) flush(); }, 10000);
+    const vis = () => { if (document.visibilityState === "hidden") flush(); };
+    document.addEventListener("visibilitychange", vis);
+    window.addEventListener("pagehide", flush);
+    return () => { window.clearInterval(iv); document.removeEventListener("visibilitychange", vis); window.removeEventListener("pagehide", flush); flush(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEmbed]);
+
+  // -------- fullscreen state
+  useEffect(() => {
+    const onFs = () => { const on = !!document.fullscreenElement; setFs(on); if (!on) tg.unlockOrientation(); };
+    document.addEventListener("fullscreenchange", onFs);
+    return () => { document.removeEventListener("fullscreenchange", onFs); tg.unlockOrientation(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+  }, []);
+
+  // -------- actions
+  const toggle = () => { const v = vid.current; if (!v) return; tg.haptic("light"); if (v.paused) v.play().catch(() => {}); else v.pause(); };
+  const seekBy = (d: number) => { const v = vid.current; if (!v) return; v.currentTime = Math.max(0, Math.min(v.duration || Infinity, v.currentTime + d)); };
+  const toggleFs = async () => {
+    tg.haptic("light");
+    if (fs) { await tg.exitFullscreen(); setFs(false); return; }
+    const el = root.current!;
+    await tg.enterFullscreen(el);
+    setFs(true);
+    tg.lockLandscape();
+  };
+  const togglePip = async () => {
+    const v: any = vid.current; if (!v) return;
+    try {
+      if ((document as any).pictureInPictureElement) await (document as any).exitPictureInPicture();
+      else if (v.requestPictureInPicture) await v.requestPictureInPicture();
+      else if (v.webkitSetPresentationMode) v.webkitSetPresentationMode(v.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture");
+    } catch { /* not allowed right now */ }
+  };
+  const pickLevel = (i: number) => {
+    tg.haptic("select");
+    if (hlsRef.current) hlsRef.current.currentLevel = i;
+    if (dashRef.current) {
+      const p = dashRef.current;
+      if (i < 0) p.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: true } } } });
+      else { p.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: false } } } }); p.setQualityFor("video", i); }
+    }
+    setLevel(i); setSheet(null);
+  };
+  const pickTrack = (id: number) => {
+    tg.haptic("select");
+    const v = vid.current!;
+    if (hlsRef.current) hlsRef.current.subtitleTrack = id;
+    else if (dashRef.current) { dashRef.current.enableText(id >= 0); if (id >= 0) dashRef.current.setTextTrack(id); }
+    else for (let i = 0; i < v.textTracks.length; i++) v.textTracks[i].mode = i === id ? "showing" : "disabled";
+    setTrack(id); setSheet(null);
+  };
+  const pickSpeed = (s: number) => { tg.haptic("select"); if (vid.current) vid.current.playbackRate = s; setSpeed(s); setSheet(null); };
+  const retry = () => { retries.current = 0; setError(null); setAttempt((a) => a + 1); };
+
+  // -------- gestures: single tap toggles controls, double tap seeks 10s
+  const onTap = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const side = x < 0.36 ? -1 : x > 0.64 ? 1 : 0;
+    const now = Date.now(), t = tapRef.current;
+    if (side !== 0 && t.side === side && now - t.t < 320) {
+      window.clearTimeout(t.timer);
+      t.t = 0;
+      seekBy(side * 10);
+      tg.haptic("light");
+      setFx({ side: side < 0 ? "l" : "r", n: now });
+      poke();
+      return;
+    }
+    t.t = now; t.side = side;
+    window.clearTimeout(t.timer);
+    t.timer = window.setTimeout(() => { setShow((s) => { if (!s) { poke(); return true; } window.clearTimeout(hideTimer.current); return false; }); }, 320);
+  };
+  useEffect(() => { if (!fx) return; const id = window.setTimeout(() => setFx(null), 560); return () => window.clearTimeout(id); }, [fx]);
+
+  // -------- seek bar
+  const seekRef = useRef<HTMLDivElement>(null);
+  const ratioAt = (clientX: number) => { const r = seekRef.current!.getBoundingClientRect(); return Math.max(0, Math.min(1, (clientX - r.left) / r.width)); };
+  const onSeekDown = (e: React.PointerEvent) => { (e.target as Element).setPointerCapture(e.pointerId); setDrag(ratioAt(e.clientX)); };
+  const onSeekMove = (e: React.PointerEvent) => { if (drag !== null) setDrag(ratioAt(e.clientX)); };
+  const onSeekUp = (e: React.PointerEvent) => {
+    if (drag === null) return;
+    const r = ratioAt(e.clientX); setDrag(null);
+    if (vid.current && dur) { vid.current.currentTime = r * dur; setCur(r * dur); }
+  };
+  const pct = dur ? ((drag !== null ? drag * dur : cur) / dur) * 100 : 0;
+  const bufPct = dur ? (buffered / dur) * 100 : 0;
+  const levelLabel = level < 0 ? "Auto" : levels.find((l) => l.index === level)?.label ?? "Auto";
+
+  const title = pb.title || hostOf(pb.source_url);
+  const below = (
+    <div className="p-below">
+      <div className="h clamp2">{title}</div>
+      <div className="meta" style={{ marginTop: 4 }}>{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{dur ? ` · ${fmtTime(dur)}` : ""}</div>
+      <div className="p-actions">
+        <button className="btn ghost sm" onClick={onToggleSave}><Bookmark size={16} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} />{saved ? "Saved" : "Save"}</button>
+        <button className="btn ghost sm" onClick={() => setSheet("report")}><Flag size={16} strokeWidth={1.75} />Report</button>
+      </div>
+    </div>
+  );
+
+  if (isEmbed) {
+    return (
+      <div className="player" ref={root}>
+        <div className="p-top" style={{ background: "#000" }}>
+          <button className="p-btn" onClick={onClose} aria-label="Close"><ChevronDown size={26} strokeWidth={1.75} /></button>
+          <div className="meta-block"><div className="t trunc">{title}</div><div className="meta">{PROVIDER_LABEL[pb.provider]} player</div></div>
+        </div>
+        <div className="stage"><iframe src={pb.src} title={title} allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" /></div>
+        {below}
+        {sheet === "report" && <ReportSheet onClose={() => setSheet(null)} onPick={(r) => { onReport(r); setSheet(null); }} />}
+      </div>
+    );
+  }
+
+  return (
+    <div className={`player${fs ? " fs" : ""}`} ref={root}>
+      <div className="stage">
+        <video ref={vid} playsInline {...{ "webkit-playsinline": "true" }} preload="metadata" poster={pb.thumbnail || undefined} crossOrigin={undefined} disablePictureInPicture={!canPip} />
+        <div className="tap-zone" onPointerUp={onTap} />
+        {buffering && !error && <div className="spinner" aria-label="Buffering" />}
+        {fx && <div key={fx.n} className={`p-center-fx ${fx.side}`}>{fx.side === "l" ? "−10s" : "+10s"}</div>}
+
+        <div className={`p-layer${show && !error ? "" : " hide"}`}>
+          <div className="p-top">
+            <button className="p-btn" onClick={onClose} aria-label="Close player"><ChevronDown size={26} strokeWidth={1.75} /></button>
+            <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}</div></div>
+            {tracks.length > 0 && <button className={`p-btn${track >= 0 ? " on" : ""}`} onClick={() => setSheet("subs")} aria-label="Subtitles"><Captions size={22} strokeWidth={1.75} /></button>}
+            <button className="p-btn" onClick={() => setSheet("speed")} aria-label="Playback speed"><Gauge size={22} strokeWidth={1.75} /></button>
+            <button className="p-btn" onClick={() => setSheet("quality")} aria-label="Quality"><Settings2 size={22} strokeWidth={1.75} /></button>
+          </div>
+
+          <div className="p-mid">
+            <button className="p-btn" style={{ width: 56, height: 56 }} onClick={() => { seekBy(-10); poke(); }} aria-label="Back 10 seconds"><RotateCcw size={28} strokeWidth={1.5} /></button>
+            <button className="p-play" onClick={toggle} aria-label={playing ? "Pause" : "Play"}>{playing ? <Pause size={30} strokeWidth={0} fill="currentColor" /> : <Play size={30} strokeWidth={0} fill="currentColor" style={{ marginLeft: 3 }} />}</button>
+            <button className="p-btn" style={{ width: 56, height: 56 }} onClick={() => { seekBy(10); poke(); }} aria-label="Forward 10 seconds"><RotateCw size={28} strokeWidth={1.5} /></button>
+          </div>
+
+          <div className="p-bottom">
+            <div className="p-row">
+              <span className="p-time">{fmtTime(drag !== null ? drag * dur : cur)}</span>
+              <div ref={seekRef} className={`seek${drag !== null ? " drag" : ""}`} onPointerDown={onSeekDown} onPointerMove={onSeekMove} onPointerUp={onSeekUp} onPointerCancel={() => setDrag(null)} role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.floor(dur)} aria-valuenow={Math.floor(cur)}>
+                <div className="track"><div className="buf" style={{ width: `${bufPct}%` }} /><div className="cur" style={{ width: `${pct}%` }} /><div className="knob" style={{ left: `${pct}%` }} /></div>
+              </div>
+              <span className="p-time" style={{ textAlign: "right" }}>{dur ? fmtTime(dur) : "--:--"}</span>
+            </div>
+            <div className="p-row" style={{ marginTop: 2 }}>
+              <div style={{ display: "flex", alignItems: "center" }}>
+                <button className="p-btn" onClick={() => { if (vid.current) vid.current.muted = !muted; }} aria-label={muted ? "Unmute" : "Mute"}>{muted || volume === 0 ? <VolumeX size={22} strokeWidth={1.75} /> : <Volume2 size={22} strokeWidth={1.75} />}</button>
+                <input className="vol" type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} aria-label="Volume"
+                  onChange={(e) => { const x = Number(e.target.value); if (vid.current) { vid.current.volume = x; vid.current.muted = x === 0; } }} />
+              </div>
+              <span className="meta" style={{ color: "rgba(245,245,247,.7)" }}>{levelLabel}{speed !== 1 ? ` · ${speed}×` : ""}</span>
+              <div style={{ display: "flex" }}>
+                {canPip && <button className={`p-btn${pip ? " on" : ""}`} onClick={togglePip} aria-label="Picture in picture"><PictureInPicture2 size={22} strokeWidth={1.75} /></button>}
+                <button className="p-btn" onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"}>{fs ? <Minimize size={22} strokeWidth={1.75} /> : <Maximize size={22} strokeWidth={1.75} />}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {error && (
+          <div className="p-error">
+            <div>
+              <b>Can't play this video</b>
+              <p>{error}</p>
+              <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+                {!pb.mixed_content && <button className="btn sm" onClick={retry}>Try again</button>}
+                <button className="btn ghost sm" onClick={onClose}>Close</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      {below}
+
+      {sheet === "quality" && (
+        <Sheet title="Quality" onClose={() => setSheet(null)}>
+          <button className="opt" onClick={() => pickLevel(-1)}>Auto{level < 0 && <span>✓</span>}</button>
+          {levels.map((l) => <button key={l.index} className="opt" onClick={() => pickLevel(l.index)}>{l.label}{level === l.index && <span>✓</span>}</button>)}
+          {!levels.length && <p className="meta" style={{ padding: "10px 4px" }}>This source offers a single quality.</p>}
+        </Sheet>
+      )}
+      {sheet === "speed" && (
+        <Sheet title="Playback speed" onClose={() => setSheet(null)}>
+          {SPEEDS.map((s) => <button key={s} className="opt" onClick={() => pickSpeed(s)}>{s === 1 ? "Normal" : `${s}×`}{speed === s && <span>✓</span>}</button>)}
+        </Sheet>
+      )}
+      {sheet === "subs" && (
+        <Sheet title="Subtitles" onClose={() => setSheet(null)}>
+          <button className="opt" onClick={() => pickTrack(-1)}>Off{track < 0 && <span>✓</span>}</button>
+          {tracks.map((t) => <button key={t.id} className="opt" onClick={() => pickTrack(t.id)}>{t.label}{track === t.id && <span>✓</span>}</button>)}
+        </Sheet>
+      )}
+      {sheet === "report" && <ReportSheet onClose={() => setSheet(null)} onPick={(r) => { onReport(r); setSheet(null); }} />}
+    </div>
+  );
+}
+
+function ReportSheet({ onClose, onPick }: { onClose: () => void; onPick: (r: string) => void }) {
+  return (
+    <Sheet title="Report this video" onClose={onClose}>
+      {REASONS.map(([k, l]) => <button key={k} className="opt" onClick={() => onPick(k)}>{l}</button>)}
+    </Sheet>
+  );
+}
