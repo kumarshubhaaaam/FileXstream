@@ -146,6 +146,14 @@ class Flow(unittest.TestCase):
         hdplay4u._cache.clear(); MODE["http"] = 404
         self.assertEqual(err(EP).code, "expired")
 
+    def test_default_episode_embed_matches_site_iframe(self):
+        # no env at all: the template shipped in config is the exact src the HDPlay4u site gives for its iframe
+        from app import config
+        object.__setattr__(settings, "hdplay4u_embed_episode", config.Settings().hdplay4u_embed_episode)
+        pb = run(resolve("https://hdplay4u.tv/series/tt5753856/s-01/ep-06", {}))
+        self.assertEqual((pb.kind, pb.src), ("embed", "https://hdplay4u.tv/series/tt5753856/s-01/ep-06"))
+        self.assertEqual(err("https://hdplay4u.tv/movie/tt0111161").code, "unsupported")  # movie embed not configured
+
     def test_embed_origins(self):
         cfg(hdplay4u_embed_movie="https://embed.example/m/{imdb}", hdplay4u_embed_episode="http://bad.example/{imdb}")
         self.assertEqual(hdplay4u.embed_origins(), ["https://embed.example"])

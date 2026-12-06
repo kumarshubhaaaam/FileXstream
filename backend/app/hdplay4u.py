@@ -22,7 +22,7 @@ def is_hdplay4u(host: str) -> bool:
 
 
 def configured() -> bool:
-    return bool(settings.hdplay4u_api_base and settings.hdplay4u_api_key) or bool(settings.hdplay4u_embed_movie)
+    return bool(settings.hdplay4u_api_base and settings.hdplay4u_api_key) or bool(settings.hdplay4u_embed_movie) or bool(settings.hdplay4u_embed_episode)
 
 
 def embed_origins() -> list[str]:
@@ -64,7 +64,8 @@ async def _api(t: Target) -> dict:
 async def _embed(t: Target) -> str:
     tpl = settings.hdplay4u_embed_episode if t.is_episode else settings.hdplay4u_embed_movie
     if not tpl:
-        raise HDError("HDPlay4u series playback is not available: no authorized episode embed is configured", "unsupported")
+        kind = "series" if t.is_episode else "movie"
+        raise HDError(f"HDPlay4u {kind} playback is not available: no embed URL is configured for {kind}s", "unsupported")
     url = build_url(tpl, t)
     if not url.lower().startswith("https://"):
         raise HDError("The configured HDPlay4u embed must be an https URL", "unsupported")
@@ -125,7 +126,7 @@ async def resolve_playback(url: str):
                           r["stream"].startswith("http://"))
         except HDError as e:
             api_err = e
-            if e.code in ("expired", "forbidden", "blocked") or not settings.hdplay4u_embed_movie:
+            if e.code in ("expired", "forbidden", "blocked") or not (settings.hdplay4u_embed_movie or settings.hdplay4u_embed_episode):
                 raise  # a definite answer (or nothing to fall back to)
     if pb is None:
         try:
