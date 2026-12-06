@@ -1,0 +1,44 @@
+/* Mega folder playlist. Only theme variables from styles.css are used, so it follows light/dark automatically. */
+.pl { position: fixed; inset: 0; z-index: 40; background: var(--bg); color: var(--text); overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; animation: enter 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.pl-in { max-width: 640px; margin: 0 auto; padding: calc(var(--sat) + 10px) 20px calc(var(--sab) + 32px); }
+.pl-head { display: flex; align-items: center; gap: 6px; margin-bottom: 18px; }
+.pl-head .icon-btn { margin-left: -10px; flex: none; }
+.pl-head .h-title { font-size: 21px; min-width: 0; }
+.pl-sum { margin: -6px 0 16px; }
+.pl-actions { display: flex; gap: 10px; align-items: center; margin-bottom: 18px; }
+.pl-actions .btn { margin-top: 0; flex: 1; }
+.pl-note { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--r-s); background: var(--surface); border: 1px solid var(--line); font-size: 13px; color: var(--text-2); }
+.pl-group { margin: 22px 0 4px; font-size: 11.5px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.pl-group:first-child { margin-top: 4px; }
+.pl-row { display: flex; gap: 14px; align-items: center; padding: 8px 8px; margin: 0 -8px; width: calc(100% + 16px); text-align: left;
+  border-radius: var(--r-m); transition: background 0.15s; }
+.pl-row:active { background: var(--surface); }
+.pl-row:disabled { cursor: default; }
+.pl-row .thumb { width: 124px; flex: none; }
+.pl-row .body { flex: 1; min-width: 0; }
+.pl-row .t { font-weight: 600; font-size: 14.5px; letter-spacing: -0.012em; line-height: 1.35; }
+.pl-row .meta { margin-top: 3px; }
+.pl-row.now { background: var(--surface); }
+.pl-row.now .t { color: var(--text); }
+.pl-row.now .thumb { border-color: var(--text-2); }
+.pl-tag { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--text); }
+.pl-eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 11px; }
+.pl-eq i { width: 2.5px; background: currentColor; border-radius: 1px; animation: pl-eq 0.9s ease-in-out infinite; }
+.pl-eq i:nth-child(2) { animation-delay: 0.2s; } .pl-eq i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes pl-eq { 0%, 100% { height: 3px; } 50% { height: 11px; } }
+.thumb.pl-fade img { animation: fade 0.25s both; }
+
+/* image viewer */
+.iv { position: fixed; inset: 0; z-index: 55; background: #000; color: #f5f5f7; display: flex; flex-direction: column; animation: fade 0.2s both; user-select: none; -webkit-user-select: none; }
+.iv-top { display: flex; align-items: center; gap: 4px; padding: calc(var(--sat) + 10px) 10px 0; position: relative; z-index: 2; }
+.iv-top .meta-block { flex: 1; min-width: 0; padding: 0 6px; }
+.iv-top .t { font-weight: 600; font-size: 15px; letter-spacing: -0.012em; }
+.iv-top .meta { color: rgba(245, 245, 247, 0.65); }
+.iv-stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; touch-action: pan-y; }
+.iv-stage img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+.iv-nav { position: absolute; top: 50%; width: 44px; height: 44px; margin-top: -22px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(12, 12, 14, 0.55); color: #f5f5f7; z-index: 2; transition: transform 0.12s; }
+.iv-nav:active { transform: scale(0.9); }
+.iv-nav.l { left: 10px; } .iv-nav.r { right: 10px; }
+.iv-bottom { padding: 8px 14px calc(var(--sab) + 12px); text-align: center; }

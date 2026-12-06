@@ -29,10 +29,28 @@ export interface VideoItem {
   saved_at?: number;
 }
 
+/** One video or image inside a Mega folder link (the folder itself is resolved once = one credit). */
+export interface PlaylistItem {
+  id: string;        // Mega node handle
+  name: string;
+  path: string;      // sub-folder path inside the folder ("" = top level)
+  type: "video" | "image";
+  size: number;
+  mime: string;
+  nk: string;        // this file's own key (base64url, 32 bytes): stream + thumbnail decryption happen in the browser
+  th: string;        // thumbnail handle ("" = Mega has none)
+  url: string;       // per-file link, used for history / saved
+  key: string;       // per-file history key
+  proxy?: string;    // server relay for clients without service workers
+  position?: number; // resume point from history
+  duration?: number;
+  finished?: boolean;
+}
+
 export interface Playback {
   key: string;
   provider: string;
-  kind: "native" | "hls" | "dash" | "embed";
+  kind: "native" | "hls" | "dash" | "embed" | "playlist";
   src: string;
   source_url: string;
   title: string;
@@ -43,6 +61,14 @@ export interface Playback {
   credits?: number; // free videos left (only when ads are on)
   proxy?: string; // mega only: server fallback stream URL (clients without service workers)
   mime?: string; // mega only
+  // Mega folder (kind "playlist")
+  items?: PlaylistItem[];
+  folder_id?: string;
+  start?: string; // file handle to open straight away (link pointed at one file of the folder)
+  videos?: number;
+  images?: number;
+  total?: number;
+  truncated?: boolean;
 }
 
 export interface ProviderInfo {

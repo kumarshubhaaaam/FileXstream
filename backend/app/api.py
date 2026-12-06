@@ -148,6 +148,20 @@ async def resolve_link(body: ResolveIn, user: dict = Depends(current_user)):
         out["credits"] = left.get("credits", 0)
     await db.sessions.insert_one({"tg_id": user["tg_id"], "provider": pb.provider, "created_at": time.time()})
     out["key"] = video_key(url)
+    if pb.kind == "playlist":  # Mega folder: one resolve (= one credit) for every file inside it
+        items = [i for i in out["items"] if video_key(i["url"]) not in s["blocked_keys"]]
+        for it in items:
+            it["key"] = video_key(it["url"])
+        rows = await db.history.find({"tg_id": user["tg_id"], "key": {"$in": [i["key"] for i in items]}}).to_list(len(items) + 1)
+        seen = {r["key"]: r for r in rows}
+        for it in items:
+            r = seen.get(it["key"]) or {}
+            it["finished"] = bool(r.get("finished"))
+            it["position"] = 0 if it["finished"] else r.get("position", 0)
+            it["duration"] = r.get("duration", 0)
+        out["items"] = items
+        out["resume_at"] = 0
+        return out
     prev = await db.history.find_one({"tg_id": user["tg_id"], "key": out["key"]})
     out["resume_at"] = prev.get("position", 0) if prev and not prev.get("finished") else 0
     return out

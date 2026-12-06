@@ -22,7 +22,7 @@ CSP = "; ".join([
     "default-src 'self'",
     "script-src 'self' https://telegram.org",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https:",
+    "img-src 'self' data: blob: https:",  # blob: = decrypted Mega thumbnails/images
     "media-src 'self' blob: https:",
     "connect-src 'self' blob: https:",
     "frame-src https://www.youtube-nocookie.com https://player.vimeo.com",

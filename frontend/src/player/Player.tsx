@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   Bookmark, Captions, ChevronDown, Flag, Gauge, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw,
-  RotateCw, Ratio, Settings2, Volume2, VolumeX,
+  RotateCw, Ratio, Settings2, SkipBack, SkipForward, Volume2, VolumeX,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Sheet } from "../components/ui";
@@ -18,6 +18,11 @@ interface Props {
   onProgress: (position: number, duration: number) => void;
   onFail: (message: string) => void;
   onReport: (reason: string) => void;
+  // Mega folder playlist (all optional): previous/next file, "3 / 12" label, and what to do when the video ends
+  onPrev?: () => void;
+  onNext?: () => void;
+  onEnded?: () => void;
+  queueLabel?: string;
 }
 
 interface Level { index: number; label: string }
@@ -29,7 +34,7 @@ const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const REASONS: [string, string][] = [["illegal", "Illegal content"], ["adult", "Adult / not age-appropriate"], ["copyright", "Copyright"], ["harmful", "Harmful or abusive"], ["other", "Something else"]];
 
-export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProgress, onFail, onReport }: Props) {
+export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProgress, onFail, onReport, onPrev, onNext, onEnded, queueLabel }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<any>(null);
@@ -38,6 +43,8 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
   const tapRef = useRef({ t: 0, side: 0, timer: 0 });
   const retries = useRef(0);
   const lastTime = useRef(pb.resume_at || 0);
+  const endedRef = useRef(onEnded);
+  endedRef.current = onEnded;
   const [attempt, setAttempt] = useState(0);
 
   const [playing, setPlaying] = useState(false);
@@ -216,7 +223,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
       }),
       on("enterpictureinpicture", () => setPip(true)),
       on("leavepictureinpicture", () => setPip(false)),
-      on("ended", () => { setPlaying(false); onProgress(v.duration, v.duration); }),
+      on("ended", () => { setPlaying(false); onProgress(v.duration, v.duration); endedRef.current?.(); }),
       on("addtrack", () => syncNativeTracks()),
       on("error", () => {
         if (pb.kind === "dash" || hlsRef.current) return; // handled by the engine
@@ -412,17 +419,19 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
         <div className={`p-layer${show && !error ? "" : " hide"}`}>
           <div className="p-top">
             <button className="p-btn" onClick={onClose} aria-label="Close player"><ChevronDown size={26} strokeWidth={1.75} /></button>
-            <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{res ? ` · ${res}` : ""}</div></div>
+            <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{queueLabel ? `${queueLabel} · ` : ""}{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{res ? ` · ${res}` : ""}</div></div>
             {tracks.length > 0 && <button className={`p-btn${track >= 0 ? " on" : ""}`} onClick={() => setSheet("subs")} aria-label="Subtitles"><Captions size={22} strokeWidth={1.75} /></button>}
             <button className={`p-btn${fit !== "contain" || zoom > 1 ? " on" : ""}`} onClick={() => setSheet("view")} aria-label="Aspect ratio and zoom"><Ratio size={22} strokeWidth={1.75} /></button>
             <button className="p-btn" onClick={() => setSheet("speed")} aria-label="Playback speed"><Gauge size={22} strokeWidth={1.75} /></button>
             <button className="p-btn" onClick={() => setSheet("quality")} aria-label="Quality"><Settings2 size={22} strokeWidth={1.75} /></button>
           </div>
 
-          <div className="p-mid">
+          <div className="p-mid" style={onPrev || onNext ? { gap: 14 } : undefined}>
+            {(onPrev || onNext) && <button className="p-btn" style={{ opacity: onPrev ? 1 : 0.35 }} disabled={!onPrev} onClick={() => { tg.haptic("light"); onPrev?.(); }} aria-label="Previous video"><SkipBack size={24} strokeWidth={1.75} fill="currentColor" /></button>}
             <button className="p-btn" style={{ width: 56, height: 56 }} onClick={() => { seekBy(-10); poke(); }} aria-label="Back 10 seconds"><RotateCcw size={28} strokeWidth={1.5} /></button>
             <button className="p-play" onClick={toggle} aria-label={playing ? "Pause" : "Play"}>{playing ? <Pause size={30} strokeWidth={0} fill="currentColor" /> : <Play size={30} strokeWidth={0} fill="currentColor" style={{ marginLeft: 3 }} />}</button>
             <button className="p-btn" style={{ width: 56, height: 56 }} onClick={() => { seekBy(10); poke(); }} aria-label="Forward 10 seconds"><RotateCw size={28} strokeWidth={1.5} /></button>
+            {(onPrev || onNext) && <button className="p-btn" style={{ opacity: onNext ? 1 : 0.35 }} disabled={!onNext} onClick={() => { tg.haptic("light"); onNext?.(); }} aria-label="Next video"><SkipForward size={24} strokeWidth={1.75} fill="currentColor" /></button>}
           </div>
 
           <div className="p-bottom">

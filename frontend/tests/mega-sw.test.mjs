@@ -137,4 +137,51 @@ test("open() reports Mega errors with a code (e.g. removed link)", async () => {
   assert.equal(r.ok, false); assert.equal(r.code, "expired");
 });
 
+// ---- files inside a Mega FOLDER link: same streaming, but the API call is made in the folder's context
+test("folder node: API call carries n=<folder> and the node handle; stream decrypts with the node key", async () => {
+  resetMega();
+  const seen = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).startsWith("https://g.api.mega.co.nz/cs")) seen.push({ url: String(url), body: JSON.parse(init.body)[0] });
+    return inner(url, init);
+  };
+  const node = { fh: "FoLdEr01", nh: "EpIsOd10", key: b64u(key) };
+  const r = await sw.open({ sid: "s1", mime: "video/mp4", node });
+  assert.equal(r.ok, true); assert.equal(r.size, cipher.length);
+  assert.match(seen[0].url, /[?&]n=FoLdEr01(&|$)/);
+  assert.deepEqual(seen[0].body, { a: "g", g: 1, ssl: 1, n: "EpIsOd10" });
+  const res = await sw.handle("s1", req("bytes=1000-2500000"));
+  assert.equal(res.status, 206);
+  assert.ok((await readAll(res)).equals(plain.subarray(1000, 2_500_001)));
+  globalThis.fetch = inner;
+});
+
+test("folder node: a plain file link still uses p= and no folder context", async () => {
+  resetMega();
+  const seen = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).startsWith("https://g.api.mega.co.nz/cs")) seen.push({ url: String(url), body: JSON.parse(init.body)[0] });
+    return inner(url, init);
+  };
+  await sw.open({ sid: "s1", link: LINK, mime: "video/mp4" });
+  assert.doesNotMatch(seen[0].url, /[?&]n=/);
+  assert.equal(seen[0].body.p, "AbCdEfGh");
+  globalThis.fetch = inner;
+});
+
+test("folder node: bad references are rejected before any network call", () => {
+  for (const bad of [null, {}, { fh: "short", nh: "EpIsOd10", key: b64u(key) }, { fh: "FoLdEr01", nh: "EpIsOd10", key: "AAAA" }]) assert.throws(() => sw.parseNode(bad), bad === null ? undefined : (e) => e.code === "unsupported");
+});
+
+test("folder node: worker restart recovers the node from the page", async () => {
+  resetMega();
+  const node = { fh: "FoLdEr01", nh: "EpIsOd10", key: b64u(key) };
+  globalThis.self = { clients: { matchAll: async () => [{ postMessage: (msg, [port]) => port.postMessage({ node, mime: "video/mp4" }) }] } };
+  const res = await sw.handle("s1", req("bytes=0-99999"));
+  assert.ok((await readAll(res)).equals(plain.subarray(0, 100_000)));
+  delete globalThis.self;
+});
+
 after(() => setTimeout(() => process.exit(0), 10));

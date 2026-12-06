@@ -55,7 +55,17 @@ How it is fast: Mega files are AES-128-CTR encrypted and the key is in the link,
 
 Fallback: clients without service workers (notably iOS Telegram) are served by `/api/mega/stream/<token>` on your server, which downloads and decrypts the same way. It uses your server's bandwidth and IP quota; set `MEGA_PROXY=false` to disable it.
 
-Limits: single-file links only (no folder links). MP4/H.264 + AAC is the reliable case; MKV/AVI/HEVC depend on the user's device codecs. If Mega's transfer limit is hit the app says so. Tests: `cd backend && python -m unittest discover -s tests` and `cd frontend && npm run test:mega`.
+Limits: MP4/H.264 + AAC is the reliable case; MKV/AVI/HEVC depend on the user's device codecs. If Mega's transfer limit is hit the app says so. Tests: `cd backend && python -m unittest discover -s tests` and `cd frontend && npm run test:mega`.
+
+### Mega folders (playlist)
+
+Paste a `https://mega.nz/folder/<id>#<key>` link (also `mega.io`, legacy `#F!id!key`, and `.../folder/<sub>` or `.../file/<id>` suffixes) and the app shows a **playlist** of every video and image inside it (sub-folders included, natural sort, up to 400 files), with Mega's own thumbnails, in the app theme.
+
+- **One folder = one credit.** Opening the folder is one `/api/resolve`. Every video or image in it is then opened straight from the playlist with no further resolve, so no further credit, however many files you watch.
+- Each file streams exactly like a single Mega file (service worker, parallel ranges, decrypted in the browser). The server only reads the folder listing and decrypts file names/keys with the folder key; the same relay fallback (`MEGA_PROXY`) covers iOS Telegram.
+- Videos: Play all, previous/next, auto-play next (follows the *autoplay* preference), resume per file. Images open in a full-screen viewer with swipe / next / previous.
+- Thumbnails are fetched lazily (only rows on screen, 4 at a time) and decrypted in the browser; files without a Mega thumbnail show a placeholder.
+- Reopening a folder from History costs one credit again (it is a new folder open) and jumps straight to that file.
 
 ## 2b. Monetag ads + postback
 

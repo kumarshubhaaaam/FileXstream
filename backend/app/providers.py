@@ -5,7 +5,7 @@ bandwidth stays near zero. The server only validates the link and, where a provi
 offers an official API, fetches metadata and an authorized playback URL.
 """
 import re
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from urllib.parse import parse_qs, urlsplit
 
 from .config import settings
@@ -52,6 +52,15 @@ class Playback:
     mixed_content: bool = False
     proxy: str = ""  # mega only: server-side fallback stream URL for clients without service workers
     mime: str = ""   # mega only: content type for the stream
+    # Mega folder ("playlist") only: every video/image inside, the folder handle the player needs to stream them,
+    # and (when the link pointed at one file) which file to open first.
+    items: list = field(default_factory=list)
+    folder_id: str = ""
+    start: str = ""
+    videos: int = 0
+    images: int = 0
+    total: int = 0
+    truncated: bool = False
 
     def dict(self) -> dict:
         return asdict(self)
@@ -144,6 +153,30 @@ async def _savefiles(url: str) -> Playback:
         raise ResolveError(e.message, e.code)
 
 
+async def _mega_folder(url: str) -> Playback:
+    """Mega folder link: list every video and image inside (one API call, nothing IP-bound). Each file is then
+    streamed + decrypted by the player exactly like a single-file link, so the whole folder costs one resolve."""
+    import httpx
+    from . import mega_core as mc
+
+    try:
+        folder = mc.parse_folder_link(url)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20, connect=8), trust_env=False) as c:
+            listing = await mc.list_folder(c, folder)
+        pl = mc.build_playlist(folder, listing)
+    except mc.MegaError as e:
+        raise ResolveError(e.message, e.code)
+    if not pl["items"]:
+        raise ResolveError("This Mega folder has no videos or images", "unsupported")
+    if settings.mega_proxy:  # server relay for clients without service workers (iOS Telegram); same token scheme as files
+        for it in pl["items"]:
+            link = mc.MegaLink(it["id"], mc.b64d(it["nk"]), folder.id)
+            it["proxy"] = f"/api/mega/stream/{mc.make_token(settings.secret_key, link, it['mime'])}"
+    start = folder.file if any(i["id"] == folder.file for i in pl["items"]) else ""
+    return Playback("mega", "playlist", folder.normalized, url, pl["title"], items=pl["items"], folder_id=folder.id,
+                    start=start, videos=pl["videos"], images=pl["images"], total=pl["total"], truncated=pl["truncated"])
+
+
 async def _mega(url: str) -> Playback:
     """Mega file link. The key never leaves the link: the player streams + decrypts straight from Mega.
 
@@ -151,6 +184,8 @@ async def _mega(url: str) -> Playback:
     import logging
     from . import mega_core as mc
 
+    if mc.is_folder_url(url):
+        return await _mega_folder(url)
     try:
         link = mc.parse_link(url)
     except mc.MegaError as e:

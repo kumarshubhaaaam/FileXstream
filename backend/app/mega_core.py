@@ -16,6 +16,7 @@ import re
 import time
 from collections import deque
 from dataclasses import dataclass
+from urllib.parse import urlsplit  # noqa: F401  (kept for callers that inspect links)
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -29,7 +30,17 @@ CONCURRENCY = 4
 LINK_RE = re.compile(r"^https?://(?:www\.)?mega\.(?:nz|io|co\.nz)/(?:file/([\w-]{8})#|#!([\w-]{8})!)([\w-]{43})(?![\w-])", re.I)
 FOLDER_RE = re.compile(r"^https?://(?:www\.)?mega\.(?:nz|io|co\.nz)/(?:folder/|#F!)", re.I)
 
-MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska"}
+FOLDER_LINK_RE = re.compile(
+    r"^https?://(?:www\.)?mega\.(?:nz|io|co\.nz)/(?:folder/([\w-]{8})#|#F!([\w-]{8})!)([\w-]{22})(?![\w-])"
+    r"(?:/folder/([\w-]{8})|/file/([\w-]{8}))?", re.I)
+
+MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
+        ".avi": "video/x-msvideo", ".3gp": "video/3gpp", ".ogv": "video/ogg", ".ts": "video/mp2t", ".mpg": "video/mpeg",
+        ".mpeg": "video/mpeg", ".flv": "video/x-flv", ".wmv": "video/x-ms-wmv"}
+VIDEO_EXTS = frozenset(MIME)
+IMAGE_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
+              ".bmp": "image/bmp", ".avif": "image/avif"}
+MAX_FOLDER_ITEMS = 400
 NOT_VIDEO = {".zip", ".rar", ".7z", ".pdf", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".txt", ".apk", ".exe", ".iso",
              ".mp3", ".flac", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".epub", ".torrent"}
 
@@ -67,6 +78,7 @@ def b64e(b: bytes) -> str:
 class MegaLink:
     id: str
     key: bytes  # 32 bytes
+    folder: str = ""  # set for a file inside a folder link: id is then the node handle and API calls carry n=<folder>
 
     @property
     def aes_key(self) -> bytes:  # first 16 bytes XOR last 16 bytes
@@ -84,7 +96,7 @@ class MegaLink:
 def parse_link(url: str) -> MegaLink:
     url = (url or "").strip()
     if FOLDER_RE.match(url):
-        raise MegaError("Mega folder links aren't supported. Open the folder and paste a single file's link", "unsupported")
+        raise MegaError("This is a Mega folder link, not a single file", "unsupported")
     m = LINK_RE.match(url)
     if not m:
         raise MegaError("This Mega link is incomplete. It must include the key after the # (or !) sign", "unsupported")
@@ -138,11 +150,14 @@ def _check_dl_host(url: str) -> str:
     return url.rstrip("/")
 
 
-async def api_call(client, cmd: dict) -> dict:
+async def api_call(client, cmd: dict, folder: str = "") -> dict:
     last: MegaError | None = None
+    params = {"id": random.randint(1, 10**9)}
+    if folder:
+        params["n"] = folder  # folder-link context: lets Mega authorise requests about nodes inside that folder
     for attempt in range(4):
         try:
-            r = await client.post(API_URL, params={"id": random.randint(1, 10**9)}, content=json.dumps([cmd]),
+            r = await client.post(API_URL, params=params, content=json.dumps([cmd]),
                                   headers={"Content-Type": "text/plain;charset=UTF-8"})
             if r.status_code >= 500:
                 raise MegaError("Mega is temporarily unavailable, try again shortly", "unreachable")
@@ -173,7 +188,10 @@ async def file_info(client, link: MegaLink) -> dict:
 
 
 async def download_url(client, link: MegaLink) -> tuple[str, int]:
-    j = await api_call(client, {"a": "g", "g": 1, "ssl": 1, "p": link.id})
+    if link.folder:
+        j = await api_call(client, {"a": "g", "g": 1, "ssl": 1, "n": link.id}, link.folder)
+    else:
+        j = await api_call(client, {"a": "g", "g": 1, "ssl": 1, "p": link.id})
     g = j.get("g")
     if not isinstance(g, str) or not g:
         raise MegaError("Mega did not return a download address", "unreachable")
@@ -301,12 +319,192 @@ def _fernet(secret: str) -> Fernet:
 
 def make_token(secret: str, link: MegaLink, mime: str) -> str:
     """Opaque, encrypted, expiring token: keeps the Mega key out of access logs."""
-    return _fernet(secret).encrypt(json.dumps({"l": link.normalized, "m": mime}).encode()).decode()
+    d: dict = {"m": mime}
+    if link.folder:
+        d.update(f=link.folder, i=link.id, k=b64e(link.key))
+    else:
+        d["l"] = link.normalized
+    return _fernet(secret).encrypt(json.dumps(d).encode()).decode()
 
 
 def open_token(secret: str, token: str, ttl: int = 8 * 3600) -> tuple[MegaLink, str]:
     try:
         d = json.loads(_fernet(secret).decrypt(token.encode(), ttl=ttl))
-        return parse_link(d["l"]), str(d.get("m") or "video/mp4")
-    except (InvalidToken, ValueError, KeyError, TypeError):
+        mime = str(d.get("m") or "video/mp4")
+        if d.get("f"):
+            key = b64d(d["k"])
+            if len(key) != 32:
+                raise ValueError("key")
+            return MegaLink(str(d["i"]), key, str(d["f"])), mime
+        return parse_link(d["l"]), mime
+    except (InvalidToken, ValueError, KeyError, TypeError, MegaError):
         raise MegaError("This stream link expired. Reopen the video", "expired")
+
+
+# ------------------------------------------------------------------ folders
+# A folder link carries a 16-byte folder key. Every node inside has its own key, encrypted with the folder key
+# (AES-ECB, as Mega does it); names are encrypted with the node key. Listing needs no download URL, so nothing is
+# IP-bound: the server only reads the listing and hands the per-file keys to the player, which then streams and
+# decrypts each file in the user's browser exactly like a single-file link.
+@dataclass(frozen=True)
+class MegaFolder:
+    id: str
+    key: bytes          # 16 bytes
+    file: str = ""      # .../file/<handle>: open this file first
+    sub: str = ""       # .../folder/<handle>: show only this sub-folder
+
+    @property
+    def normalized(self) -> str:
+        return f"https://mega.nz/folder/{self.id}#{b64e(self.key)}"
+
+    def file_url(self, node_id: str) -> str:
+        return f"{self.normalized}/file/{node_id}"
+
+
+def is_folder_url(url: str) -> bool:
+    return bool(FOLDER_RE.match((url or "").strip()))
+
+
+def parse_folder_link(url: str) -> MegaFolder:
+    m = FOLDER_LINK_RE.match((url or "").strip())
+    if not m:
+        raise MegaError("This Mega folder link is incomplete. It must include the key after the # (or !) sign", "unsupported")
+    try:
+        key = b64d(m.group(3))
+    except ValueError:
+        key = b""
+    if len(key) != 16:
+        raise MegaError("This Mega folder link's key looks invalid", "unsupported")
+    return MegaFolder(m.group(1) or m.group(2), key, m.group(5) or "", m.group(4) or "")
+
+
+def node_aes_key(key: bytes) -> bytes:
+    """Files carry a 32-byte key (folded to the AES key like a file link), folders a plain 16-byte one."""
+    return bytes(a ^ b for a, b in zip(key[:16], key[16:])) if len(key) == 32 else key
+
+
+def node_nonce(key: bytes) -> bytes:
+    return key[16:24]
+
+
+@dataclass(frozen=True)
+class MegaNode:
+    id: str
+    parent: str
+    is_dir: bool
+    name: str
+    size: int
+    key: bytes
+    fa: str = ""
+
+
+def _ecb_decrypt(key16: bytes, data: bytes) -> bytes:
+    d = Cipher(algorithms.AES(key16), modes.ECB()).decryptor()
+    return d.update(data) + d.finalize()
+
+
+def read_node(folder_key: bytes, raw: dict) -> MegaNode | None:
+    """Decrypt one node of a folder listing. None when it is not a file/folder or cannot be decrypted."""
+    t = raw.get("t")
+    if t not in (0, 1) or not isinstance(raw.get("h"), str):
+        return None
+    want = 32 if t == 0 else 16
+    for part in str(raw.get("k") or "").split("/"):  # "<owner>:<key>" (several owners are separated by "/")
+        enc = part.rpartition(":")[2]
+        try:
+            blob = b64d(enc) if enc else b""
+        except ValueError:
+            continue
+        if len(blob) != want:
+            continue
+        key = _ecb_decrypt(folder_key, blob)
+        try:
+            attrs = decrypt_attrs(str(raw.get("a") or ""), node_aes_key(key))
+        except MegaError:
+            continue
+        name = str(attrs.get("n", "")).replace("\0", "").strip()[:200]
+        try:
+            size = int(raw.get("s") or 0)
+        except (TypeError, ValueError):
+            size = 0
+        return MegaNode(raw["h"], str(raw.get("p") or ""), t == 1, name or ("Folder" if t == 1 else "File"), size, key,
+                        str(raw.get("fa") or ""))
+    return None
+
+
+_THUMB_RE = re.compile(r"(?:^|[:/])0\*([\w-]{8,16})")
+
+
+def thumb_handle(fa: str) -> str:
+    """File attribute string looks like "<n>:0*<thumb>/1*<preview>"; type 0 is the small thumbnail."""
+    m = _THUMB_RE.search(fa or "")
+    return m.group(1) if m else ""
+
+
+def _natural(s: str) -> list:
+    return [(0, int(t)) if t.isdigit() else (1, t.lower()) for t in re.split(r"(\d+)", s) if t]
+
+
+def kind_of(name: str) -> str:
+    e = ext_of(name)
+    return "video" if e in VIDEO_EXTS else "image" if e in IMAGE_MIME else ""
+
+
+async def list_folder(client, folder: MegaFolder) -> dict:
+    """Raw recursive listing of the folder (one API call; not tied to anyone's IP)."""
+    return await api_call(client, {"a": "f", "c": 1, "ca": 1, "r": 1}, folder.id)
+
+
+def build_playlist(folder: MegaFolder, listing: dict, limit: int = MAX_FOLDER_ITEMS) -> dict:
+    """Turn a raw listing into {title, items, videos, images, total, truncated}. Pure function (unit tested)."""
+    raws = listing.get("f") if isinstance(listing, dict) else None
+    raws = raws if isinstance(raws, list) else []
+    nodes: dict[str, MegaNode] = {}
+    for raw in raws:
+        if isinstance(raw, dict):
+            n = read_node(folder.key, raw)
+            if n:
+                nodes[n.id] = n
+    if raws and not nodes:
+        raise MegaError("The key in this Mega folder link is wrong or incomplete", "unsupported")
+
+    base = nodes.get(folder.sub) if folder.sub else None
+    base_id = base.id if base else folder.id
+    title = (base or nodes.get(folder.id) or MegaNode("", "", True, "Mega folder", 0, b"")).name
+
+    def parents(n: MegaNode):
+        cur, depth = nodes.get(n.parent), 0
+        while cur is not None and depth < 64:
+            yield cur
+            cur = nodes.get(cur.parent)
+            depth += 1
+
+    items = []
+    for n in nodes.values():
+        if n.is_dir or len(n.key) != 32:
+            continue
+        kind = kind_of(n.name)
+        if not kind:
+            continue
+        chain = list(parents(n))
+        if base_id != folder.id and all(p.id != base_id for p in chain):
+            continue
+        names: list[str] = []
+        for p in chain:  # nearest parent first; stop at the folder being shown
+            if p.id == base_id:
+                break
+            names.append(p.name)
+        path = " / ".join(reversed(names))
+        e = ext_of(n.name)
+        items.append({
+            "id": n.id, "name": n.name, "path": path, "type": kind, "size": n.size,
+            "mime": MIME.get(e, "video/mp4") if kind == "video" else IMAGE_MIME[e],
+            "nk": b64e(n.key), "th": thumb_handle(n.fa),
+        })
+    items.sort(key=lambda it: (_natural(it["path"]), _natural(it["name"])))
+    total = len(items)
+    kept = items[:limit]
+    for it in kept:
+        it["url"] = folder.file_url(it["id"])
+    return {"title": title, "items": kept, "total": total, "truncated": total > len(kept),
+            "videos": sum(1 for i in items if i["type"] == "video"), "images": sum(1 for i in items if i["type"] == "image")}

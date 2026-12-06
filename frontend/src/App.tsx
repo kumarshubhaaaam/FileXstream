@@ -4,12 +4,14 @@ import Logo from "./components/Logo";
 import { Sheet } from "./components/ui";
 import { api, ApiError } from "./lib/api";
 import { preloadAds, unlockWithAd } from "./lib/ads";
-import { prepareMega } from "./lib/mega";
+import { prepareMega, prepareMegaItem } from "./lib/mega";
 import { tg } from "./lib/tg";
-import { DEFAULT_PREFS, type AppConfig, type Me, type Playback, type Prefs, type VideoItem } from "./lib/types";
+import { DEFAULT_PREFS, type AppConfig, type Me, type Playback, type PlaylistItem, type Prefs, type VideoItem } from "./lib/types";
+import ImageViewer from "./player/ImageViewer";
 import Player from "./player/Player";
 import Home from "./screens/Home";
 import { HistoryScreen, SavedScreen } from "./screens/Lists";
+import Playlist from "./screens/Playlist";
 import Profile from "./screens/Profile";
 
 type Tab = "home" | "history" | "saved" | "profile";
@@ -34,6 +36,9 @@ export default function App() {
   const [history, setHistory] = useState<VideoItem[] | null>(null);
   const [saved, setSaved] = useState<VideoItem[] | null>(null);
   const [playback, setPlayback] = useState<Playback | null>(null);
+  const [playlist, setPlaylist] = useState<Playback | null>(null); // an opened Mega folder (kind "playlist")
+  const [prepId, setPrepId] = useState<string | null>(null);        // file of the folder being opened
+  const [viewer, setViewer] = useState<number | null>(null);        // index into the folder's images
   const [busy, setBusy] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
   const [fatal, setFatal] = useState("");
@@ -83,11 +88,32 @@ export default function App() {
   const prefsRef = useRef(prefs);
   useEffect(() => { prefsRef.current = prefs; applyTheme(prefs.theme); }, [prefs]);
 
-  // Telegram back button closes the player
-  useEffect(() => { tg.onBack(playback ? () => setPlayback(null) : null); }, [playback]);
+  // Telegram back button: player -> image viewer -> folder playlist -> home
+  useEffect(() => {
+    tg.onBack(playback ? () => setPlayback(null) : viewer !== null ? () => setViewer(null) : playlist ? () => setPlaylist(null) : null);
+  }, [playback, viewer, playlist]);
 
   const adsOn = !!config?.ads;
   const perAd = config?.ads?.videos_per_ad ?? 0;
+
+  // Files of an opened Mega folder: no /api/resolve here, so the whole folder stays at the one credit it cost to open.
+  const playVideo = useCallback(async (pl: Playback, it: PlaylistItem) => {
+    setPrepId(it.id);
+    try {
+      setPlayback(await prepareMegaItem(pl, it));
+      tg.haptic("success");
+    } catch (e) {
+      tg.haptic("error");
+      toast(e instanceof ApiError ? e.message : "Couldn't open this video");
+    } finally { setPrepId(null); }
+  }, [toast]);
+
+  const openFolderItem = useCallback((pl: Playback, it: PlaylistItem) => {
+    if (it.type === "image") {
+      const i = (pl.items ?? []).filter((x) => x.type === "image").findIndex((x) => x.id === it.id);
+      if (i >= 0) { tg.haptic("light"); setViewer(i); }
+    } else void playVideo(pl, it);
+  }, [playVideo]);
 
   const stream = useCallback(async (url: string, skipGate = false) => {
     const ads = configRef.current?.ads;
@@ -96,6 +122,14 @@ export default function App() {
     try {
       let pb = await api.resolve(url);
       if (pb.credits !== undefined) setCredits(pb.credits);
+      if (pb.kind === "playlist") { // Mega folder: show the playlist; every file in it plays without another credit
+        setPlaylist(pb); setViewer(null);
+        tg.haptic("success");
+        if (ads && pb.credits !== undefined && pb.credits > 0) toast(`${pb.credits} more video${pb.credits === 1 ? "" : "s"} free`);
+        const first = pb.start ? (pb.items ?? []).find((x) => x.id === pb.start) : undefined;
+        if (first) openFolderItem(pb, first); // link pointed at one file of the folder (e.g. reopened from History)
+        return;
+      }
       if (pb.provider === "mega") pb = await prepareMega(pb); // becomes a plain native stream in the same player
       setPlayback(pb);
       tg.haptic("success");
@@ -105,7 +139,7 @@ export default function App() {
       if (e instanceof ApiError && e.code === "ad_required") { setCredits(0); setGate(url); }
       else toast(e instanceof ApiError ? e.message : "Something went wrong");
     } finally { setBusy(false); }
-  }, [toast]);
+  }, [toast, openFolderItem]);
 
   const unlock = async () => {
     const ads = configRef.current?.ads;
@@ -142,6 +176,13 @@ export default function App() {
   }, [playback]);
 
   const closePlayer = () => { setPlayback(null); loadLists(); };
+
+  // previous / next video of the opened folder, while one of its videos is playing
+  const queue = (playlist?.items ?? []).filter((x) => x.type === "video");
+  const qi = playlist && playback ? queue.findIndex((x) => x.key === playback.key) : -1;
+  const goQueue = (d: number) => { const t = queue[qi + d]; if (playlist && t) void playVideo(playlist, t); };
+  const hasPrev = qi > 0, hasNext = qi >= 0 && qi < queue.length - 1;
+  const images = (playlist?.items ?? []).filter((x) => x.type === "image");
 
   const isSaved = !!playback && !!saved?.some((s) => s.key === playback.key);
   const toggleSave = async () => {
@@ -184,8 +225,19 @@ export default function App() {
         ))}
       </nav>
 
+      {playlist && (
+        <Playlist pl={playlist} nowKey={playback?.key} busyId={prepId} onPlay={(it) => openFolderItem(playlist, it)}
+          onPlayAll={() => { const f = queue.find((x) => !x.finished) ?? queue[0]; if (f) void playVideo(playlist, f); }}
+          onClose={() => { setPlaylist(null); setViewer(null); }} />
+      )}
+      {playlist && viewer !== null && images[viewer] && (
+        <ImageViewer pl={playlist} images={images} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />
+      )}
       {playback && (
         <Player key={playback.key + playback.src} pb={playback} prefs={prefs} saved={isSaved} onToggleSave={toggleSave} onClose={closePlayer}
+          onPrev={hasPrev ? () => goQueue(-1) : undefined} onNext={hasNext ? () => goQueue(1) : undefined}
+          onEnded={hasNext && prefs.autoplay ? () => goQueue(1) : undefined}
+          queueLabel={qi >= 0 && queue.length > 1 ? `${qi + 1} / ${queue.length}` : undefined}
           onProgress={onProgress}
           onFail={(error) => api.failure({ url: playback.source_url, provider: playback.provider, error }).catch(() => {})}
           onReport={(reason) => { api.reportContent({ url: playback.source_url, title: playback.title, reason, note: "" }).then(() => toast("Thanks, we'll review it")).catch(() => toast("Couldn't send report")); }} />

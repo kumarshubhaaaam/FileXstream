@@ -60,6 +60,18 @@
     return { id: m[1] || m[2], aesKey: aes, nonce: key.slice(16, 24) };
   }
 
+  // A file inside a Mega *folder* link: the page hands over the folder handle, the node handle and the node's own
+  // 32-byte key (the server already decrypted it with the folder key). It then streams exactly like a file link.
+  function parseNode(node) {
+    var fh = node && node.fh, nh = node && node.nh, key;
+    if (!/^[\w-]{8}$/.test(String(fh || "")) || !/^[\w-]{8}$/.test(String(nh || ""))) throw MegaError("This Mega file reference is invalid", "unsupported", 422);
+    try { key = b64d(node.key); } catch (e) { key = null; }
+    if (!key || key.length !== 32) throw MegaError("This Mega file's key looks invalid", "unsupported", 422);
+    var aes = new Uint8Array(16);
+    for (var i = 0; i < 16; i++) aes[i] = key[i] ^ key[i + 16];
+    return { id: nh, folder: fh, aesKey: aes, nonce: key.slice(16, 24) };
+  }
+
   function parseRange(header, size) {
     // null = no Range header (whole file); "bad" = unsatisfiable; otherwise [start, end] inclusive
     if (!header || header.indexOf("bytes=") !== 0 || header.indexOf(",") >= 0) return null;
@@ -81,12 +93,13 @@
   }
 
   // ---- Mega API ----
-  async function apiCall(cmd) {
+  async function apiCall(cmd, folder) {
     var last = null;
     for (var attempt = 0; attempt < 4; attempt++) {
       try {
         // no custom Content-Type -> text/plain -> "simple" CORS request, no preflight
-        var r = await fetch(API + "?id=" + Math.floor(Math.random() * 1e9), { method: "POST", body: JSON.stringify([cmd]), credentials: "omit" });
+        var qs = "?id=" + Math.floor(Math.random() * 1e9) + (folder ? "&n=" + encodeURIComponent(folder) : "");
+        var r = await fetch(API + qs, { method: "POST", body: JSON.stringify([cmd]), credentials: "omit" });
         if (r.status >= 500) throw MegaError("Mega is temporarily unavailable, try again shortly", "unreachable");
         var data = await r.json();
         var item = Array.isArray(data) ? data[0] : data;
@@ -103,10 +116,10 @@
     throw last || MegaError("Mega could not be reached", "unreachable");
   }
 
-  function makeState(sid, link, mime) {
-    var p = parseLink(link);
+  function makeState(sid, link, mime, node) {
+    var p = node ? parseNode(node) : parseLink(link);
     var st = {
-      sid: sid, link: link, mime: mime || "video/mp4", id: p.id, nonce: p.nonce, aesKey: p.aesKey,
+      sid: sid, link: link, node: node || null, folder: p.folder || "", mime: mime || "video/mp4", id: p.id, nonce: p.nonce, aesKey: p.aesKey,
       cryptoKey: null, url: null, urlAt: 0, size: 0, endAdj: 0, pending: null
     };
     sessions.set(sid, st);
@@ -121,7 +134,9 @@
     if (!force && st.url && Date.now() - st.urlAt < URL_TTL) return;
     if (!st.pending) {
       st.pending = (async function () {
-        var j = await apiCall({ a: "g", g: 1, ssl: 1, p: st.id });
+        var j = st.folder
+          ? await apiCall({ a: "g", g: 1, ssl: 1, n: st.id }, st.folder)
+          : await apiCall({ a: "g", g: 1, ssl: 1, p: st.id });
         if (!j || typeof j.g !== "string" || !j.g) throw MegaError("Mega did not return a download address", "unreachable");
         var u = j.g.replace(/^http:\/\//, "https://").replace(/\/+$/, "");
         if (!/^https:\/\/[\w.-]+\.mega(?:\.co)?\.nz\//.test(u + "/")) throw MegaError("Mega returned an unexpected download address", "unreachable");
@@ -207,7 +222,7 @@
         setTimeout(function () { resolve(null); }, 1500);
         list[i].postMessage({ type: "mega-need", sid: sid }, [ch.port2]);
       });
-      if (reply && reply.link) return reply;
+      if (reply && (reply.link || reply.node)) return reply;
     }
     return null;
   }
@@ -217,7 +232,7 @@
     if (st) return st;
     var info = await askPage(sid);
     if (!info) throw MegaError("This stream expired. Close the video and open it again", "expired", 410);
-    return makeState(sid, info.link, info.mime);
+    return makeState(sid, info.link, info.mime, info.node);
   }
 
   async function handle(sid, request) {
@@ -240,7 +255,7 @@
 
   async function open(d) {
     try {
-      var st = makeState(d.sid, d.link, d.mime);
+      var st = makeState(d.sid, d.link, d.mime, d.node);
       await ensureUrl(st, true);
       return { ok: true, size: st.size };
     } catch (err) {
@@ -269,6 +284,6 @@
     });
   }
 
-  root.__megaSW = { parseLink: parseLink, parseRange: parseRange, makeState: makeState, handle: handle, open: open, sessions: sessions, decrypt: decrypt, makeStream: makeStream, ensureUrl: ensureUrl };
+  root.__megaSW = { parseLink: parseLink, parseNode: parseNode, parseRange: parseRange, makeState: makeState, handle: handle, open: open, sessions: sessions, decrypt: decrypt, makeStream: makeStream, ensureUrl: ensureUrl };
   if (typeof module !== "undefined" && module.exports) module.exports = root.__megaSW;
 })(typeof self !== "undefined" ? self : globalThis);
