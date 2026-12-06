@@ -195,8 +195,13 @@ def parse_delivery(data) -> dict:
             "thumbnail": as_str(item.get("player_img"))}
 
 
-def pick_stream(d: dict) -> tuple[str, str]:
-    """Return (url, kind). Prefer the HLS manifest; otherwise the best MP4/WebM version."""
+def pick_stream(d: dict, prefer: str = "hls") -> tuple[str, str]:
+    """Return (url, kind). Prefer the HLS manifest (or, with prefer="mp4", the best direct MP4/WebM version first)."""
+    if prefer == "mp4":
+        for v in sorted(d["versions"], key=_rank, reverse=True):
+            path = urlsplit(v["url"]).path.lower()
+            if not path.endswith((".m3u8", ".mpd")):
+                return v["url"], "native"
     if d["hls"]:
         return d["hls"], "hls"
     for v in sorted(d["versions"], key=_rank, reverse=True):

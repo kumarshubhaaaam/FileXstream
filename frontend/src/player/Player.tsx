@@ -108,7 +108,12 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
           const Hls = (await import("hls.js")).default;
           if (dead) return;
           if (Hls.isSupported()) {
-            const hls = new Hls({ maxBufferLength: 30, startPosition: startAt || -1, enableWorker: true });
+            const hls = new Hls({
+              startPosition: startAt || -1, enableWorker: true, lowLatencyMode: false,
+              maxBufferLength: 90, maxMaxBufferLength: 180, maxBufferSize: 120 * 1000 * 1000, backBufferLength: 30,
+              startFragPrefetch: true, abrEwmaDefaultEstimate: 5_000_000, abrBandWidthFactor: 0.9, abrBandWidthUpFactor: 0.6,
+              fragLoadPolicy: { default: { maxTimeToFirstByteMs: 15000, maxLoadTimeMs: 60000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 500, maxRetryDelayMs: 4000 }, errorRetry: { maxNumRetry: 5, retryDelayMs: 500, maxRetryDelayMs: 4000 } } },
+            });
             hlsRef.current = hls;
             hls.on(Hls.Events.MANIFEST_PARSED, (_: any, d: any) => {
               const list: Level[] = d.levels.map((l: any, i: number) => ({ index: i, label: l.height ? `${l.height}p` : `${Math.round(l.bitrate / 1000)}k` }))

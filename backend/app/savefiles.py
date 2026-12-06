@@ -134,7 +134,7 @@ async def resolve_playback(url: str):
         if e.code in ("invalid_key", "unreachable", "timeout", "provider_blocked", "malformed", "rate_limited"):
             await _set_status("error", e.message, key)  # shows in the admin page
         raise
-    stream, kind = pick_stream(delivery)
+    stream, kind = pick_stream(delivery, settings.savefiles_prefer)
     try:
         await validate_url(stream)
     except UnsafeURL as e:

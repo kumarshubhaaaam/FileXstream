@@ -62,6 +62,8 @@ class Settings:
     savefiles_info_path: str = (_clean(os.getenv("SAVEFILES_INFO_PATH", "")) or "/file/info?file_code={code}")
     # Delivery request (returns result.versions[] / result.hls_direct). Confirm the exact path in api.html.
     savefiles_play_path: str = (_clean(os.getenv("SAVEFILES_PLAY_PATH", "")) or "/file/direct_link?file_code={code}")
+    # hls (adaptive, default) | mp4 (direct file, often smoother if the HLS segments are slow)
+    savefiles_prefer: str = ("mp4" if _clean(os.getenv("SAVEFILES_PREFER", "")).lower() == "mp4" else "hls")
     savefiles_field_title: str = os.getenv("SAVEFILES_FIELD_TITLE", "file_title")
     savefiles_field_thumb: str = os.getenv("SAVEFILES_FIELD_THUMB", "player_img")
     savefiles_field_duration: str = os.getenv("SAVEFILES_FIELD_DURATION", "file_length")
