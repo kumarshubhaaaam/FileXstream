@@ -9,7 +9,7 @@ _cache: tuple[float, dict] | None = None
 
 def _defaults() -> dict:
     return {"maintenance": False, "maintenance_message": "We'll be right back.",
-            "providers": {k: True for k in PROVIDERS}, "blocked_hosts": [], "blocked_keys": []}
+            "providers": {k: True for k in PROVIDERS}, "blocked_hosts": [], "blocked_keys": [], "ads": {}}
 
 
 async def get_settings(fresh: bool = False) -> dict:

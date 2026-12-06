@@ -5,6 +5,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from . import ads_core
 from .config import settings
 from .db import get_db
 from .providers import PROVIDERS, ResolveError, resolve
@@ -35,7 +36,21 @@ async def public_config():
         "maintenance_message": s["maintenance_message"],
         "providers": [{"id": k, "name": v, "enabled": s["providers"].get(k, True)} for k, v in PROVIDERS.items()],
         "announcements": [{"id": str(a["_id"]), "title": a["title"], "body": a["body"]} for a in ann],
+        "ads": ads_core.public_view(s),
     }
+
+
+class AdEventIn(BaseModel):
+    event: str = Field(max_length=20)
+
+
+@router.post("/ads/event", dependencies=[rate_limit("ad-event", 60)])
+async def ad_event(b: AdEventIn, user: dict = Depends(current_user)):
+    """Counts ad outcomes per day for the admin panel (no personal data stored)."""
+    if b.event not in ads_core.EVENTS:
+        raise HTTPException(422, "Unknown event")
+    await get_db().ad_stats.update_one({"_id": ads_core.day_key()}, {"$inc": {b.event: 1}}, upsert=True)
+    return {"ok": True}
 
 
 @router.get("/me", dependencies=[rate_limit("me", settings.rate_default)])

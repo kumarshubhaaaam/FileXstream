@@ -47,11 +47,20 @@ export interface ProviderInfo {
   enabled: boolean;
 }
 
+export interface AdsConfig {
+  zone_id: string;
+  format: "interstitial" | "pop";
+  every_n: number;
+  cooldown_s: number;
+  timeout_s: number;
+}
+
 export interface AppConfig {
   maintenance: boolean;
   maintenance_message: string;
   providers: ProviderInfo[];
   announcements: { id: string; title: string; body: string }[];
+  ads?: AdsConfig | null;
 }
 
 export const DEFAULT_PREFS: Prefs = { theme: "auto", quality: "auto", speed: 1, autoplay: true };

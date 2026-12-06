@@ -1,14 +1,15 @@
-import { Activity, BarChart3, Film, Flag, LogOut, Megaphone, Server, ToggleLeft, Users } from "lucide-react";
+import { Activity, BarChart3, CircleDollarSign, Film, Flag, LogOut, Megaphone, Server, ToggleLeft, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Logo from "../components/Logo";
 import { adminApi, ApiError } from "../lib/api";
 
-type View = "overview" | "users" | "providers" | "savefiles" | "announcements" | "moderation" | "health";
+type View = "overview" | "users" | "providers" | "savefiles" | "ads" | "announcements" | "moderation" | "health";
 const NAV: { id: View; label: string; icon: typeof Users }[] = [
   { id: "overview", label: "Overview", icon: BarChart3 },
   { id: "users", label: "Users", icon: Users },
   { id: "providers", label: "Providers", icon: ToggleLeft },
   { id: "savefiles", label: "SaveFiles", icon: Film },
+  { id: "ads", label: "Ads", icon: CircleDollarSign },
   { id: "announcements", label: "Announcements", icon: Megaphone },
   { id: "moderation", label: "Moderation", icon: Flag },
   { id: "health", label: "Server health", icon: Server },
@@ -150,6 +151,55 @@ function SaveFilesView() {
   );
 }
 
+function AdsView() {
+  const { data, reload } = useLoad<any>("/ads");
+  const [f, setF] = useState<any>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (data && !f) setF({ ...data.config }); }, [data, f]);
+  if (!data || !f) return <p className="sub">Loading…</p>;
+  const set = (k: string, v: unknown) => setF((x: any) => ({ ...x, [k]: v }));
+  const save = async (patch: Record<string, unknown> = {}) => {
+    setBusy(true); setNote(null);
+    const body = { ...f, ...patch };
+    try { await adminApi.call("PUT", "/ads", { ...body, every_n: Number(body.every_n), cooldown_s: Number(body.cooldown_s), timeout_s: Number(body.timeout_s) }); setF(body); setNote({ ok: true, text: "Saved. Live for users within a few seconds." }); }
+    catch (e) { setNote({ ok: false, text: (e as Error).message }); }
+    finally { setBusy(false); reload(); }
+  };
+  const w = data.stats.week, t = data.stats.today;
+  return (
+    <>
+      {note && <p className={note.ok ? "sub" : "err"}>{note.text}</p>}
+      <div className="panel"><h2>Monetag Telegram Mini App ads</h2>
+        <div className="cell"><span className="k">Ads enabled</span>
+          <button className="switch" role="switch" aria-checked={!!f.enabled} aria-label="Toggle ads" disabled={busy} onClick={() => save({ enabled: !f.enabled })} /></div>
+        <div className="pad form">
+          <label className="hint">Zone ID (Monetag dashboard → your Telegram Mini App → Rewarded Interstitial zone)</label>
+          <input className="in" inputMode="numeric" placeholder="e.g. 1234567" value={f.zone_id} onChange={(e) => set("zone_id", e.target.value.trim())} maxLength={12} />
+          <label className="hint">Ad format</label>
+          <select className="in" value={f.format} onChange={(e) => set("format", e.target.value)}>
+            <option value="interstitial">Rewarded Interstitial (in-app, recommended)</option>
+            <option value="pop">Rewarded Popup (opens advertiser page)</option>
+          </select>
+          <label className="hint">Show an ad every N watches (1 = every video)</label>
+          <input className="in" type="number" min={1} max={50} value={f.every_n} onChange={(e) => set("every_n", e.target.value)} />
+          <label className="hint">Minimum seconds between ads for one user (0 = no limit)</label>
+          <input className="in" type="number" min={0} max={3600} value={f.cooldown_s} onChange={(e) => set("cooldown_s", e.target.value)} />
+          <label className="hint">Give up and start the video if the ad takes longer than (seconds)</label>
+          <input className="in" type="number" min={10} max={120} value={f.timeout_s} onChange={(e) => set("timeout_s", e.target.value)} />
+          <div style={{ display: "flex", gap: 8 }}><button className="btn sm" disabled={busy} onClick={() => save()}>Save settings</button></div>
+        </div>
+      </div>
+      <div className="panel"><h2>Results</h2>
+        {[["Today", t], ["Last 7 days", w]].map(([label, x]: any) => (
+          <div className="cell" key={label}><span className="k">{label}</span>
+            <span className="mono">{x.requested} requested · {x.completed} watched · {x.failed} failed · {x.skipped} skipped{x.completion_rate !== null ? ` · ${x.completion_rate}% completed` : ""}</span></div>))}
+        <div className="pad"><p className="hint">Earnings are in your Monetag dashboard. A video only starts after the ad finishes, closes, fails or times out, so a bad ad never blocks playback.</p></div>
+      </div>
+    </>
+  );
+}
+
 function AnnouncementsView() {
   const { data, reload } = useLoad<any[]>("/announcements");
   const [title, setTitle] = useState(""); const [body, setBody] = useState("");
@@ -236,7 +286,7 @@ export default function Admin() {
   const [authed, setAuthed] = useState(adminApi.hasToken);
   const [view, setView] = useState<View>("overview");
   if (!authed) return <Login onDone={() => setAuthed(true)} />;
-  const titles: Record<View, string> = { overview: "Overview", users: "Users", providers: "Providers & maintenance", savefiles: "SaveFiles", announcements: "Announcements", moderation: "Moderation", health: "Server health" };
+  const titles: Record<View, string> = { overview: "Overview", users: "Users", providers: "Providers & maintenance", savefiles: "SaveFiles", ads: "Ads (Monetag)", announcements: "Announcements", moderation: "Moderation", health: "Server health" };
   return (
     <div className="adm">
       <aside className="adm-side">
@@ -252,6 +302,7 @@ export default function Admin() {
         {view === "users" && <UsersView />}
         {view === "providers" && <ProvidersView />}
         {view === "savefiles" && <SaveFilesView />}
+        {view === "ads" && <AdsView />}
         {view === "announcements" && <AnnouncementsView />}
         {view === "moderation" && <ModerationView />}
         {view === "health" && <HealthView />}

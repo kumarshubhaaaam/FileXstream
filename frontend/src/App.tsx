@@ -2,6 +2,7 @@ import { Bookmark, History, Home as HomeIcon, User, Wrench } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react";
 import Logo from "./components/Logo";
 import { api, ApiError } from "./lib/api";
+import { preloadAds, showWatchAd } from "./lib/ads";
 import { tg } from "./lib/tg";
 import { DEFAULT_PREFS, type AppConfig, type Me, type Playback, type Prefs, type VideoItem } from "./lib/types";
 import Player from "./player/Player";
@@ -59,7 +60,7 @@ export default function App() {
     (async () => {
       try {
         const [cfg, user] = await Promise.all([api.config(), api.me()]);
-        setConfig(cfg); setMe(user); setPrefs({ ...DEFAULT_PREFS, ...user.prefs });
+        setConfig(cfg); configRef.current = cfg; preloadAds(cfg.ads); setMe(user); setPrefs({ ...DEFAULT_PREFS, ...user.prefs });
         applyTheme(user.prefs?.theme ?? "auto");
         loadLists();
       } catch (e) {
@@ -71,6 +72,7 @@ export default function App() {
     return () => (window as any).Telegram?.WebApp?.offEvent?.("themeChanged", onTheme);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const configRef = useRef<AppConfig | null>(null);
   const prefsRef = useRef(prefs);
   useEffect(() => { prefsRef.current = prefs; applyTheme(prefs.theme); }, [prefs]);
 
@@ -81,6 +83,7 @@ export default function App() {
     setBusy(true);
     try {
       const pb = await api.resolve(url);
+      await showWatchAd(configRef.current?.ads); // one ad per watch (admin panel -> Ads); never blocks on failure
       setPlayback(pb);
       tg.haptic("success");
     } catch (e) {

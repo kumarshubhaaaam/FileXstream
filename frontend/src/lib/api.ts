@@ -48,6 +48,7 @@ export const api = {
   save: (v: { url: string; title: string; thumbnail: string; provider: string; duration: number }) => authed<{ key: string }>("POST", "/api/saved", v),
   unsave: (key: string) => authed("DELETE", `/api/saved/${key}`),
   failure: (v: { url: string; provider: string; error: string }) => authed("POST", "/api/report/failure", v),
+  adEvent: (event: "requested" | "completed" | "failed" | "skipped") => authed("POST", "/api/ads/event", { event }),
   reportContent: (v: { url: string; title: string; reason: string; note: string }) => authed("POST", "/api/report/content", v),
 };
 

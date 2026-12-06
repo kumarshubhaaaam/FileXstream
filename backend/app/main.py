@@ -8,10 +8,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import admin, admin_savefiles, api
+from . import admin, admin_ads, admin_savefiles, ads_core, api
 from .bot import configure_menu_button, dp, get_bot
 from .config import settings
 from .db import ensure_indexes, ping
+from .settings_store import get_settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("filexstrem")
@@ -61,12 +62,29 @@ app = FastAPI(title="File XStrem", lifespan=lifespan, docs_url=None if not setti
 app.include_router(api.router)
 app.include_router(admin.router)
 app.include_router(admin_savefiles.router)
+app.include_router(admin_ads.router)
+
+
+# Ad SDKs load scripts/frames from rotating third-party domains, so the Mini App page gets a wider CSP, but only
+# while ads are switched on in the admin panel. /admin and the API keep the strict policy.
+CSP_ADS = CSP.replace("script-src 'self' https://telegram.org", "script-src 'self' 'unsafe-inline' https:") \
+             .replace("frame-src https://www.youtube-nocookie.com https://player.vimeo.com", "frame-src https:") \
+             .replace("style-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https:")
+
+
+async def _csp_for(path: str) -> str:
+    if path.startswith(("/api/", "/admin", "/assets/", "/healthz", "/telegram/")):
+        return CSP
+    try:
+        return CSP_ADS if ads_core.public_view(await get_settings()) else CSP
+    except Exception:
+        return CSP
 
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     resp = await call_next(request)
-    resp.headers["Content-Security-Policy"] = CSP
+    resp.headers["Content-Security-Policy"] = await _csp_for(request.url.path)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["Permissions-Policy"] = "autoplay=(self), fullscreen=(self), picture-in-picture=(self)"
