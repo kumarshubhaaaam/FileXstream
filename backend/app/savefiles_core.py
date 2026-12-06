@@ -157,7 +157,7 @@ def parse_file_info(data, fields: dict, requested_code: str = "") -> dict:
     }
 
 
-DEFAULT_MODERATION = {"require_public": True, "block_premium_only": True, "max_duration_s": 0, "blocked_words": []}
+DEFAULT_MODERATION = {"require_approval": True, "allow_unverified": False, "require_public": True, "block_premium_only": True, "max_duration_s": 0, "blocked_words": []}
 
 
 def check_eligibility(info: dict, mod: dict | None = None) -> None:

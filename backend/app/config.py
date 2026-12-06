@@ -53,6 +53,9 @@ class Settings:
     savefiles_embed_template: str = os.getenv("SAVEFILES_EMBED_TEMPLATE", "https://streamhls.to/e/{code}")
     # Hosts an embed template may point to (also allowed in the CSP frame-src)
     savefiles_embed_hosts: list[str] = field(default_factory=lambda: _list("SAVEFILES_EMBED_HOSTS") or ["streamhls.to"])
+    # Moderation defaults (admin panel overrides). Approval + verification are ON by default.
+    savefiles_require_approval: bool = _bool("SAVEFILES_REQUIRE_APPROVAL", True)
+    savefiles_allow_unverified: bool = _bool("SAVEFILES_ALLOW_UNVERIFIED", False)
     savefiles_auth_mode: str = os.getenv("SAVEFILES_AUTH_MODE", "query")  # query | bearer | header
     savefiles_key_param: str = os.getenv("SAVEFILES_KEY_PARAM", "key")
     savefiles_field_title: str = os.getenv("SAVEFILES_FIELD_TITLE", "file_title")

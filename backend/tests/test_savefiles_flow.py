@@ -208,6 +208,27 @@ class Flow(unittest.TestCase):
         self.assertEqual(run(resolve(EMB, {})).src, EMB)
         self.assertEqual(run(resolve(LINK, {})).src, EMB)  # same video via the savefiles link
 
+    def test_approval_off_still_runs_content_checks(self):
+        reset(); run(savefiles.save_config({"moderation": {"require_approval": False}}))
+        self.assertEqual(code_of(), "ok")  # never added, never approved
+        savefiles._info_cache.clear(); MODE["info"]["result"][0]["file_adult"] = "1"
+        self.assertEqual(code_of(), "prohibited")
+        savefiles._info_cache.clear(); MODE["info"]["result"][0].update(file_adult="0", file_public="0")
+        self.assertEqual(code_of(), "forbidden")
+
+    def test_approval_off_unverified_needs_allow_unverified(self):
+        reset(); run(savefiles.save_config({"mode": "auto", "moderation": {"require_approval": False}})); MODE["raise"] = Timeout()
+        self.assertEqual(code_of(), "unverified")
+        run(savefiles.save_config({"moderation": {"require_approval": False, "allow_unverified": True}}))
+        self.assertEqual(run(resolve(LINK, {})).kind, "embed")
+        run(savefiles.save_config({"mode": "embed"}))
+        self.assertEqual(run(resolve("https://streamhls.to/e/ABCD1234", {})).kind, "embed")
+
+    def test_approval_off_respects_admin_rejection(self):
+        reset(file_adult="1"); run(savefiles.add_video(LINK))  # stored as rejected
+        run(savefiles.save_config({"moderation": {"require_approval": False}}))
+        self.assertEqual(code_of(), "prohibited")
+
     def test_invalid_link(self):
         reset(); self.assertEqual(code_of("https://savefiles.com/a$"), "invalid_code")
 

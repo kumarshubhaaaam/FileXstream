@@ -73,7 +73,8 @@ async def load_config(fresh: bool = False) -> dict:
         "field_title": doc.get("field_title") or settings.savefiles_field_title,
         "field_thumb": doc.get("field_thumb") or settings.savefiles_field_thumb,
         "field_duration": doc.get("field_duration") or settings.savefiles_field_duration,
-        "moderation": {**DEFAULT_MODERATION, **(doc.get("moderation") or {})},
+        "moderation": {**DEFAULT_MODERATION, "require_approval": settings.savefiles_require_approval,
+                       "allow_unverified": settings.savefiles_allow_unverified, **(doc.get("moderation") or {})},
         "status": doc.get("status") or {"state": "untested", "checked_at": None, "message": ""},
         "last_success": doc.get("last_success"),
     }
@@ -329,30 +330,43 @@ async def list_logs(limit: int = 100) -> list[dict]:
 
 
 # ------------------------------------------------------------------ playback
-def _embed_playback(cfg: dict, doc: dict, url: str, code: str):
+def _embed_playback(cfg: dict, doc: dict | None, url: str, code: str):
     from .providers import Playback
 
+    doc = doc or {}
     return Playback("savefiles", "embed", embed_url(cfg, code), url, doc.get("title") or "SaveFiles video",
                     doc.get("thumbnail", ""), float(doc.get("duration") or 0))
 
 
 async def resolve_playback(url: str):
-    """Resolve a pasted SaveFiles link. Only admin-approved videos play: via the API player, or (mode
-    embed / auto fallback) via the embed player. Raises SFError."""
+    """Resolve a pasted SaveFiles link. By default only admin-approved videos play; the admin can turn approval
+    off. Without approval the API content checks (adult/private/premium) still run, and a video the API cannot
+    verify only plays if `allow_unverified` is on. Raises SFError."""
     cfg = await load_config()
     if not is_configured(cfg):
         raise SFError("SaveFiles playback is not configured by the administrator", "unconfigured")
+    mod = cfg["moderation"]
     code = extract_code(url)
     doc = await get_db().savefiles_videos.find_one({"_id": code})
-    if not doc or doc.get("status") != "approved":
-        raise SFError("This SaveFiles video has not been approved for streaming", "unapproved")
+    if mod["require_approval"]:
+        if not doc or doc.get("status") != "approved":
+            raise SFError("This SaveFiles video has not been approved for streaming", "unapproved")
+    elif doc and doc.get("status") == "rejected":
+        raise SFError(doc.get("reason") or "This video is not available (content policy)", "prohibited")
+    trusted = bool(doc and doc.get("status") == "approved")  # admin vouched for it, so unverified embed is fine
+    can_embed = trusted or mod["allow_unverified"]
+
     if cfg["mode"] == "embed":
+        if not can_embed:
+            raise SFError("This video could not be verified and cannot be played", "unverified")
         return _embed_playback(cfg, doc, url, code)
     try:
-        return await _api_playback(cfg, doc, url, code)
+        return await _api_playback(cfg, doc or {}, url, code)
     except SFError as e:
         if cfg["mode"] == "auto" and cfg["embed_template"] and e.code in FALLBACK_CODES:
             await _log("embed-fallback", False, cfg, e.code, e.message, code)
+            if not can_embed:
+                raise SFError("This video could not be verified and cannot be played", "unverified")
             return _embed_playback(cfg, doc, url, code)
         raise
 

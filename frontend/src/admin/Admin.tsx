@@ -127,7 +127,7 @@ function SaveFilesView() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (c && !f) setF({ mode: c.mode, embed_template: c.embed_template, api_base: c.api_base, info_path: c.info_path, play_path: c.play_path, auth_mode: c.auth_mode, key_param: c.key_param,
-      require_public: c.moderation.require_public, block_premium_only: c.moderation.block_premium_only,
+      require_approval: c.moderation.require_approval, allow_unverified: c.moderation.allow_unverified, require_public: c.moderation.require_public, block_premium_only: c.moderation.block_premium_only,
       max_duration_s: c.moderation.max_duration_s, blocked_words: (c.moderation.blocked_words ?? []).join(", ") });
   }, [c, f]);
   if (!c || !f) return <p className="sub">Loading…</p>;
@@ -139,7 +139,7 @@ function SaveFilesView() {
   };
   const body = (extra: object = {}) => ({
     mode: f.mode, embed_template: f.embed_template, api_base: f.api_base, info_path: f.info_path, play_path: f.play_path, auth_mode: f.auth_mode, key_param: f.key_param,
-    moderation: { require_public: f.require_public, block_premium_only: f.block_premium_only, max_duration_s: Number(f.max_duration_s) || 0,
+    moderation: { require_approval: f.require_approval, allow_unverified: f.allow_unverified, require_public: f.require_public, block_premium_only: f.block_premium_only, max_duration_s: Number(f.max_duration_s) || 0,
       blocked_words: String(f.blocked_words).split(",").map((x: string) => x.trim()).filter(Boolean) },
     ...extra,
   });
@@ -183,8 +183,9 @@ function SaveFilesView() {
           {c.api_key_masked && c.key_source === "admin" && <button className="btn danger sm" disabled={busy} onClick={clearKey}>Remove key</button>}
         </div></div></div>
       <div className="panel"><h2>Content moderation</h2>
-        <div className="cell"><span className="k">Admin approval required before streaming</span><span className="pill ok">Always on</span></div>
-        <div className="cell"><span className="k">Reject adult and unverified content</span><span className="pill ok">Always on</span></div>
+        <div className="cell"><span className="k">Require admin approval before streaming</span><button className="switch" role="switch" aria-checked={f.require_approval} aria-label="Require admin approval" onClick={() => set("require_approval", !f.require_approval)} /></div>
+        <div className="cell"><span className="k">Allow videos the API could not verify (embed only)</span><button className="switch" role="switch" aria-checked={f.allow_unverified} aria-label="Allow unverified videos" onClick={() => set("allow_unverified", !f.allow_unverified)} /></div>
+        <div className="cell"><span className="k">Reject adult content (when the API can check it)</span><span className="pill ok">Always on</span></div>
         <div className="cell"><span className="k">Only public videos</span><button className="switch" role="switch" aria-checked={f.require_public} aria-label="Only public videos" onClick={() => set("require_public", !f.require_public)} /></div>
         <div className="cell"><span className="k">Block premium-only videos</span><button className="switch" role="switch" aria-checked={f.block_premium_only} aria-label="Block premium-only videos" onClick={() => set("block_premium_only", !f.block_premium_only)} /></div>
         <div className="pad form">

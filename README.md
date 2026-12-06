@@ -54,6 +54,8 @@ Moderation controls (admin): public-only, block premium-only, max duration, bloc
 
 **Playback modes** (admin → SaveFiles, or `SAVEFILES_MODE`): `auto` (default) tries the API player and falls back to the embed player (`SAVEFILES_EMBED_TEMPLATE`, default `https://streamhls.to/e/{code}`) when SaveFiles is unreachable, rate-limited, blocked or the key fails; `api` never uses the embed; `embed` needs no API key. The embed host must be listed in `SAVEFILES_EMBED_HOSTS` (it is added to the CSP). Admin approval is required in every mode. The fallback is used only for provider/network problems, never when a video is adult, private, deleted or still encoding. Videos added while the API cannot verify them are marked **unverified**: the embed player cannot be content-checked, so review them yourself before approving.
 
+**Approval switches** (admin → SaveFiles → Content moderation): *Require admin approval* (default on) and *Allow videos the API could not verify* (default off). With approval off, any SaveFiles link plays, but the API still rejects adult, private and premium-only videos. If the API is down or you use embed-only mode, those checks are impossible, so such videos play only when *Allow unverified* is on. Videos you rejected stay blocked.
+
 **Errors handled:** invalid key, invalid code, deleted/expired, encoding in progress, playback unavailable, rate limits (429), timeouts, malformed JSON, private/restricted, adult/prohibited, SSRF-blocked addresses. The admin page shows the last successful request and an error log; keys and tokens are redacted from logs (auto-expire after 30 days).
 
 **Verify one thing:** the delivery request path defaults to `SAVEFILES_PLAY_PATH=/file/direct_link?file_code={code}`. I could not open `savefiles.com/api.html` while building this, so confirm that path (and the `result.versions` / `hls_direct` shape) against the docs and change it in the admin page if it differs.
@@ -112,4 +114,4 @@ With `APP_ENV=development` you can open `http://localhost:5173/?dev=12345` in a 
 
 ## Status of this build
 
-Backend logic is covered by `backend/tests` (30 tests, passing). The offline authoring environment had no `npm`/`pip` network access, so `npm run build`, the Docker image and the live Telegram + real SaveFiles flow have **not** been run. Run `docker compose up --build`, open `/admin` → SaveFiles, test the connection, add an authorized, age-appropriate sample video and approve it.
+Backend logic is covered by `backend/tests` (34 tests, passing). The offline authoring environment had no `npm`/`pip` network access, so `npm run build`, the Docker image and the live Telegram + real SaveFiles flow have **not** been run. Run `docker compose up --build`, open `/admin` → SaveFiles, test the connection, add an authorized, age-appropriate sample video and approve it.

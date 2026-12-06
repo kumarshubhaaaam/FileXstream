@@ -17,6 +17,8 @@ def _fail(e: SFError) -> HTTPException:
 
 
 class Moderation(BaseModel):
+    require_approval: bool = True
+    allow_unverified: bool = False
     require_public: bool = True
     block_premium_only: bool = True
     max_duration_s: int = Field(0, ge=0, le=86400)
