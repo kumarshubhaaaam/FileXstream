@@ -394,8 +394,8 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
 
   if (isEmbed) {
     return (
-      <div className={`player${fs ? " fs" : ""}`} ref={root}>
-        <div className="p-top" style={{ background: "#000" }}>
+      <div className={`player embed${fs ? " fs" : ""}`} ref={root}>
+        <div className="p-top embed-top" style={{ background: "#000" }}>
           <button className="p-btn" onClick={onClose} aria-label="Close"><ChevronDown size={26} strokeWidth={1.75} /></button>
           <div className="meta-block"><div className="t trunc">{title}</div><div className="meta">{PROVIDER_LABEL[pb.provider]} player</div></div>
           <button className="p-btn" onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"}>{fs ? <Minimize size={22} strokeWidth={1.75} /> : <Maximize size={22} strokeWidth={1.75} />}</button>
