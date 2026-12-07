@@ -198,3 +198,20 @@ With `APP_ENV=development` you can open `http://localhost:5173/?dev=12345` in a 
 ## Status of this build
 
 Backend logic is covered by backend/tests (20 tests). The frontend and Docker image were written without network access in the authoring environment, so `npm install`, `tsc`, `vite build` and the live Telegram flow have **not been run**. Expect to run `docker compose up --build` once and fix anything the compiler flags. The first thing worth checking in a real Telegram client is the player (fullscreen, orientation lock, PiP availability vary by client version).
+
+### Direct MKV playback (owned or authorized media)
+
+Direct HTTPS MKV file URLs are recognized as Matroska, not WebM. A native player
+can attempt playback, but actual MKV, HEVC and audio decoding depend on the client.
+This does not resolve third-party player pages or refresh expired signed URLs.
+For broad web compatibility, prepare a local file you own or are authorized to
+convert, using FFmpeg installed on your machine:
+
+```sh
+python tools/prepare_owned_video.py input.mkv output.mp4
+```
+
+Upload the resulting MP4 to your own authorized media host and use its HTTPS
+URL. The tool uses the first video and optional first audio track; it does not
+preserve multiple audio tracks or subtitles. No new server proxy or runtime
+transcoding is enabled.

@@ -229,7 +229,9 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
       on("error", () => {
         if (pb.kind === "dash" || hlsRef.current) return; // handled by the engine
         if (retries.current < 1) { retries.current++; setAttempt((a) => a + 1); return; }
-        const msg = v.error?.code === 4 ? "This format isn't supported, or the host blocks playback from here." : "Playback failed. Check your connection and try again.";
+        const msg = pb.provider === "mkv" && (v.error?.code === 3 || v.error?.code === 4)
+          ? "This device cannot decode this MKV video. Ask the owner for an MP4 (H.264/AAC) or HLS version."
+          : v.error?.code === 4 ? "This format isn't supported, or the host blocks playback from here." : "Playback failed. Check your connection and try again.";
         setError(msg); setBuffering(false); onFail(msg);
       }),
     ];

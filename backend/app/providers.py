@@ -14,6 +14,7 @@ from .ssrf import UnsafeURL, safe_request, validate_url
 PROVIDERS = {
     "mp4": "Direct MP4",
     "webm": "WebM",
+    "mkv": "Direct MKV",
     "hls": "HLS (.m3u8)",
     "dash": "MPEG-DASH (.mpd)",
     "savefiles": "SaveFiles",
@@ -26,12 +27,14 @@ PROVIDERS = {
 MIME_MAP = {
     "video/mp4": ("mp4", "native"),
     "video/webm": ("webm", "native"),
+    "video/x-matroska": ("mkv", "native"),
+    "video/matroska": ("mkv", "native"),
     "application/vnd.apple.mpegurl": ("hls", "hls"),
     "application/x-mpegurl": ("hls", "hls"),
     "audio/mpegurl": ("hls", "hls"),
     "application/dash+xml": ("dash", "dash"),
 }
-EXT_MAP = {".mp4": ("mp4", "native"), ".m4v": ("mp4", "native"), ".webm": ("webm", "native"),
+EXT_MAP = {".mp4": ("mp4", "native"), ".m4v": ("mp4", "native"), ".webm": ("webm", "native"), ".mkv": ("mkv", "native"),
            ".m3u8": ("hls", "hls"), ".mpd": ("dash", "dash")}
 
 
@@ -96,7 +99,7 @@ def detect_provider(url: str) -> str | None:
 
 def _title_from_url(url: str) -> str:
     name = urlsplit(url).path.rstrip("/").split("/")[-1]
-    name = re.sub(r"\.(mp4|m4v|webm|m3u8|mpd)$", "", name, flags=re.I)
+    name = re.sub(r"\.(mp4|m4v|webm|mkv|m3u8|mpd)$", "", name, flags=re.I)
     name = re.sub(r"[_\-.]+", " ", name).strip()
     return name[:120] or _host(url)
 
@@ -143,7 +146,14 @@ async def _probe(url: str) -> tuple[str, str, str]:
     if body[4:8] == b"ftyp":
         return "mp4", "native", final
     if body[:4] == b"\x1a\x45\xdf\xa3":
-        return "webm", "native", final
+        # Both WebM and Matroska use EBML; distinguish by DocType.
+        doctype = re.search(rb"\x42\x82\x84webm|\x42\x82\x88matroska", body[:1024])
+        if doctype:
+            return ("webm" if doctype.group().endswith(b"webm") else "mkv"), "native", final
+        ext = EXT_MAP.get("." + urlsplit(final).path.rsplit(".", 1)[-1].lower())
+        if ext and ext[0] in ("mkv", "webm"):
+            return ext[0], ext[1], final
+        raise ResolveError("Unidentified EBML video container", "unsupported")
     raise ResolveError("This link is not a supported video stream", "unsupported")
 
 
