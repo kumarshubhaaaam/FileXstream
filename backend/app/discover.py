@@ -128,8 +128,8 @@ async def title(kind: str, tid: int, response: Response, user: dict = Depends(cu
     imdb, db = d.get("imdb_id", ""), get_db()
     d["img_base"] = settings.tmdb_image_base
     manual = await sources.get(kind, tid)
-    if manual is not None:
-        d["play"] = await _manual_title(d, kind, manual, s, user)
+    if manual is not None or (kind == "movie" and cc.norm_settings(s.get("discover"))["india_auto_movies"]):
+        d["play"] = await _manual_title(d, kind, manual or {}, s, user)
         return d
     if kind == "movie":
         url = cc.play_url(src["host"], "movie", imdb)

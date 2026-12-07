@@ -45,6 +45,7 @@ class SettingsIn(BaseModel):
     series_india: bool | None = None
     movies_count: int | None = Field(None, ge=1, le=cc.MAX_COUNT)
     series_count: int | None = Field(None, ge=1, le=cc.MAX_COUNT)
+    india_auto_movies: bool | None = None
     auto_update: bool | None = None
     update_hours: int | None = Field(None, ge=1, le=168)
     featured_enabled: bool | None = None
@@ -63,8 +64,13 @@ class RefreshIn(BaseModel):
 
 @router.post("/refresh", dependencies=[*auth, rate_limit("catalog-refresh", 6)])
 async def refresh(b: RefreshIn):
-    """Automatic population is disabled, including legacy clients."""
-    raise HTTPException(400, "Manual catalog only. Add titles using search or IMDb ID.")
+    s = cc.norm_settings((await get_settings(fresh=True)).get("discover"))
+    if b.kind not in ("movie", "all") or not s["india_auto_movies"]:
+        raise HTTPException(400, "Enable India auto movies to refresh. Series remain manual.")
+    try:
+        return await catalog.refresh("movie")
+    except cc.CatalogError as e:
+        raise _http(e)
 
 
 @router.get("/search", dependencies=[*auth, rate_limit("catalog-search", 30)])
@@ -150,6 +156,8 @@ async def clear(b: RefreshIn):
     """Clear selected titles and featured entries, preserving saved playback source records."""
     kinds = cc.KINDS if b.kind == "all" else (b.kind,)
     def edit(cur: dict):
+        if "movie" in kinds:
+            cur["india_auto_movies"] = False
         for kind in kinds:
             cur["order"][kind] = []
             cur["excluded"][kind] = []

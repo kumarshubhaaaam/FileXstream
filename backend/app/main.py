@@ -60,7 +60,12 @@ async def lifespan(app: FastAPI):
         else:
             await bot.delete_webhook(drop_pending_updates=True)
             poll_task = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
-    yield
+    catalog_task = asyncio.create_task(catalog.scheduler())
+    try:
+        yield
+    finally:
+        catalog_task.cancel()
+        await asyncio.gather(catalog_task, return_exceptions=True)
     if poll_task:
         poll_task.cancel()
     if settings.bot_token:

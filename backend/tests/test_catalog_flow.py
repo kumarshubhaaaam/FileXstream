@@ -62,6 +62,11 @@ async def safe_request(method, url, headers=None, timeout=None, read_limit=0):
     if st == 200 and "omdbapi" not in p.netloc:
         parts = path.replace("/3/", "/").strip("/").split("/")
         if parts[1] == "popular": body = _popular(parts[0], int(q["page"][0]))
+        elif parts == ["discover", "movie"]:
+            assert q["watch_region"] == ["IN"] and q["include_adult"] == ["false"]
+            assert q["sort_by"] == ["popularity.desc"]
+            body = _popular("movie", int(q["page"][0]))
+            body["results"][0]["adult"] = True
         elif parts[0] == "discover":
             pg = int(q["page"][0]); assert q["with_origin_country"] == ["IN"]
             body = {"results": [{"id": 9000 + pg * 100 + i, "name": f"Indian {pg}-{i}", "first_air_date": "2021-01-01", "poster_path": f"/i{9000 + pg * 100 + i:06d}.jpg", "vote_average": 8, "vote_count": 50} for i in range(20)]}
@@ -174,6 +179,30 @@ class Flow(unittest.TestCase):
 
     def tearDown(self):
         self._sleep.stop(); cfg(tmdb_api_key="", tmdb_access_token="", omdb_api_key="")
+
+    def test_india_auto_movie_mode(self):
+        run(catalog.refresh("movie", enrich=False))  # old global cache must not leak
+        run(catalog.save_discover(lambda s: s.update(india_auto_movies=True, movies_count=10)))
+        self.assertEqual(run(catalog.home())["movies"]["total"], 0)
+        self.assertTrue(run(catalog._due("movie", cc.norm_settings({"movies_enabled": True,"india_auto_movies": True}))))
+        run(admin_catalog.refresh(admin_catalog.RefreshIn(kind="movie")))
+        h = run(catalog.home())
+        ids = [i["id"] for i in h["movies"]["items"]]
+        self.assertEqual(len(ids), 10)
+        self.assertNotIn(1100, ids)
+        self.assertEqual(h["series"]["total"], 0)
+        self.assertEqual(h["movies"]["items"][0]["rating_src"], "tmdb")
+        self.assertTrue(any("watch_region=IN" in u for u in CALLS))
+        d = run(discover.title("movie", ids[0], types.SimpleNamespace(headers={}), {"tg_id":42}))
+        self.assertFalse(d["play"]["available"])
+        run(admin_catalog.add("movie", admin_catalog.TitleIn(id=777)))
+        self.assertEqual(run(catalog.home())["movies"]["items"][0]["id"], 777)
+        run(admin_catalog.remove("movie", ids[0]))
+        run(admin_catalog.refresh(admin_catalog.RefreshIn(kind="movie")))
+        self.assertNotIn(ids[0], [i["id"] for i in run(catalog.home())["movies"]["items"]])
+        run(admin_catalog.clear(admin_catalog.RefreshIn(kind="movie")))
+        self.assertEqual(run(catalog.home())["movies"]["total"], 0)
+        self.assertFalse(cc.norm_settings(run(_store.get_settings()).get("discover"))["india_auto_movies"])
 
     def test_movies_off_by_default_series_on(self):
         _db.c.clear(); catalog.invalidate(); _store._cache = None

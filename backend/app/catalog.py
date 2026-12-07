@@ -222,18 +222,39 @@ async def _fetch_popular(kind: str, india: bool = False) -> list[dict]:
     return items[:cc.MAX_COUNT]
 
 
+async def _fetch_india_movies() -> list[dict]:
+    """India-available recent movies ranked by TMDB popularity, not measured India-only viewing trends."""
+    today = datetime.now(timezone.utc).date()
+    query = dict(watch_region="IN", with_watch_monetization_types="flatrate|free|ads|rent|buy",
+                 sort_by="popularity.desc", include_adult="false", include_video="false",
+                 **{"primary_release_date.gte": (today - timedelta(days=180)).isoformat(),
+                    "primary_release_date.lte": today.isoformat()})
+    pages = await asyncio.gather(*(tmdb("/discover/movie", page=p, **query) for p in range(1, 7)))
+    out, seen = [], set()
+    for page in pages:
+        for raw in page.get("results") or []:
+            if not isinstance(raw, dict) or raw.get("adult"):
+                continue
+            it = cc.slim("movie", raw)
+            if it and it["id"] not in seen:
+                seen.add(it["id"])
+                out.append(it)
+    return out[:cc.MAX_COUNT]
+
+
 async def refresh(kind: str, enrich: bool = True) -> dict:
     """Re-read the popular list of one kind from TMDB and store it. Keeps the old list if TMDB fails."""
     async with _refresh_lock:
         db = get_db()
-        india = cc.norm_settings((await get_settings()).get("discover"))["series_india"]
+        s = cc.norm_settings((await get_settings()).get("discover"))
+        india_movies = kind == "movie" and s["india_auto_movies"]
         try:
-            items = await _fetch_popular(kind, india)
+            items = await _fetch_india_movies() if india_movies else await _fetch_popular(kind, s["series_india"])
         except cc.CatalogError as e:
             await db.catalog.update_one({"_id": kind}, {"$set": {"error": e.message, "error_at": time.time()}}, upsert=True)
             invalidate()
             raise
-        await db.catalog.update_one({"_id": kind}, {"$set": {"items": items, "updated_at": time.time(), "error": ""}}, upsert=True)
+        await db.catalog.update_one({"_id": kind}, {"$set": {"items": items, "updated_at": time.time(), "error": "", "india_movies": india_movies}}, upsert=True)
         invalidate()
         log.info("catalog %s refreshed: %d titles", kind, len(items))
     if enrich and imdb_ratings_enabled():
@@ -303,6 +324,8 @@ async def touch_curated(s: dict) -> None:
 async def _effective(kind: str, s: dict) -> tuple[list[dict], float]:
     doc = await get_db().catalog.find_one({"_id": kind})
     auto = list((doc or {}).get("items") or [])
+    if kind == "movie" and s["india_auto_movies"] and not (doc or {}).get("india_movies"):
+        auto = []
     by = {i["id"]: i for i in auto}
     pinned = []
     for tid in s["order"][kind]:
@@ -391,8 +414,8 @@ async def admin_view(kind: str) -> dict:
         it = byid.get(tid) or await title_slim(kind, tid)
         if it:
             removed.append(cc.card(it))
-    return {"items": [cc.card(i) for i in items], "removed": removed, "updated_at": updated, "error": "",
-            "auto_total": 0}
+    return {"items": [cc.card(i) for i in items], "removed": removed, "updated_at": updated, "error": doc.get("error", "") if kind == "movie" and s["india_auto_movies"] else "",
+            "auto_total": len(doc.get("items") or []) if kind == "movie" and s["india_auto_movies"] and doc.get("india_movies") else 0}
 
 
 async def save_discover(mutator) -> dict:
@@ -412,6 +435,8 @@ async def _due(kind: str, s: dict) -> bool:
     if not cc.kind_enabled(s, kind):
         return False
     doc = await get_db().catalog.find_one({"_id": kind})
+    if kind == "movie" and s["india_auto_movies"] and not (doc or {}).get("india_movies"):
+        return time.time() - float((doc or {}).get("error_at") or 0) >= 3600
     last = float((doc or {}).get("updated_at") or 0)
     # failed refreshes are retried hourly instead of waiting a full interval
     wait = min(s["update_hours"] * 3600, 3600) if (doc or {}).get("error") else s["update_hours"] * 3600
@@ -425,13 +450,11 @@ async def scheduler(poll: float = 600.0) -> None:
         try:
             if configured():
                 s = cc.norm_settings((await get_settings(fresh=True)).get("discover"))
-                if s["auto_update"]:
-                    for kind in cc.KINDS:
-                        if await _due(kind, s):
-                            try:
-                                await refresh(kind)
-                            except cc.CatalogError as e:
-                                log.warning("catalog %s auto-update failed: %s", kind, e.message)
+                if s["india_auto_movies"] and await _due("movie", s):
+                    try:
+                        await refresh("movie")
+                    except cc.CatalogError as e:
+                        log.warning("India movies update failed: %s", e.message)
         except asyncio.CancelledError:
             raise
         except Exception:

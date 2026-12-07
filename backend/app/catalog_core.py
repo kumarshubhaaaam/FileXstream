@@ -199,7 +199,7 @@ def parse_title_link(url: str) -> tuple[str, int] | None:
 DEFAULTS = {
     "movies_enabled": False, "series_enabled": True, "series_india": True,  # movies are off until the admin switches them on
     "movies_count": DEFAULT_COUNT, "series_count": DEFAULT_COUNT,
-    "auto_update": False, "update_hours": 24,
+    "auto_update": False, "india_auto_movies": False, "update_hours": 24,
     "featured_enabled": True, "featured": [],
     "order": {"movie": [], "tv": []}, "excluded": {"movie": [], "tv": []},
 }
@@ -231,7 +231,7 @@ def norm_settings(raw) -> dict:
         "movies_enabled": flag("movies_enabled"), "series_enabled": flag("series_enabled"), "series_india": flag("series_india"),
         "movies_count": clamp(r.get("movies_count"), 1, MAX_COUNT, DEFAULT_COUNT),
         "series_count": clamp(r.get("series_count"), 1, MAX_COUNT, DEFAULT_COUNT),
-        "auto_update": False, "update_hours": clamp(r.get("update_hours"), 1, 168, 24),
+        "auto_update": False, "india_auto_movies": flag("india_auto_movies"), "update_hours": clamp(r.get("update_hours"), 1, 168, 24),
         "featured_enabled": flag("featured_enabled"), "featured": feats[:MAX_FEATURED],
         "order": {k: _ids(order.get(k)) for k in KINDS}, "excluded": {k: _ids(excl.get(k)) for k in KINDS},
     }
@@ -260,7 +260,16 @@ def merge_list(kind: str, auto: list[dict], pinned: list[dict], s: dict) -> list
     """Only explicitly selected titles, in the stored order; never fill empty slots."""
     excluded = set(s["excluded"][kind])
     by_id = {it["id"]: it for it in pinned if it}
-    return [by_id[tid] for tid in s["order"][kind] if tid in by_id and tid not in excluded]
+    selected = [by_id[tid] for tid in s["order"][kind] if tid in by_id and tid not in excluded]
+    if kind == "movie" and s.get("india_auto_movies"):
+        seen = excluded | {it["id"] for it in selected}
+        for it in auto:
+            if len(selected) >= s["movies_count"]:
+                break
+            if it["id"] not in seen:
+                selected.append(it)
+                seen.add(it["id"])
+    return selected
 
 
 def paginate(items: list, page: int, limit: int) -> dict:
