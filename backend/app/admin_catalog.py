@@ -188,7 +188,8 @@ async def read_sources(kind: str, tid: int):
         raise _http(e)
     doc = await sources.get(kind, tid)
     return {"title": d["title"], "imdb_id": d.get("imdb_id", ""), "seasons": d.get("seasons", []),
-            "manual": doc is not None, "links": (doc or {}).get("links", {})}
+            "manual": doc is not None, "links": (doc or {}).get("links", {}),
+            "licensed_source": sources.licensed_movie(tid) if kind == "movie" else None}
 
 
 @router.get("/tv/{tid}/sources/season/{number}", dependencies=auth)

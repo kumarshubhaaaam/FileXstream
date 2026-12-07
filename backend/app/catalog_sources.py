@@ -1,4 +1,7 @@
 """Persistent operator-curated playback sources, separate from metadata caches."""
+import json
+import os
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 from .db import get_db
@@ -52,3 +55,27 @@ def usable(entry, settings, video_key):
     if any(host == h or host.endswith('.' + h) for h in settings.get("blocked_hosts", [])) or video_key(url) in settings.get("blocked_keys", []):
         return ""
     return url
+
+
+@lru_cache(maxsize=2)
+def _licensed_map(raw):
+    # Exact titles and URLs from a licensed provider's catalog export. No URL guessing.
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+def licensed_movie(tid):
+    entry = _licensed_map(os.getenv("LICENSED_MOVIE_SOURCES_JSON", "{}" )).get(str(tid))
+    if not isinstance(entry, dict):
+        return None
+    mode, url = entry.get("mode"), entry.get("url")
+    if not isinstance(url, str) or len(url) > 2048 or not provider_for(mode, url):
+        return None
+    return {"mode": mode, "url": url}
+
+def movie_entry(tid, doc):
+    links = (doc or {}).get("links", {})
+    # Explicit manual source, including disabled, always wins.
+    return links["movie"] if "movie" in links else licensed_movie(tid)

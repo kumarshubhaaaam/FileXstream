@@ -410,6 +410,30 @@ class DiscoverApi(unittest.TestCase):
         run(src.save("movie", 1101, "movie", "disabled", ""))
         self.assertFalse(self.title("movie", 1101)["play"]["available"])
 
+    def test_licensed_bulk_movie_matches_and_manual_overrides(self):
+        url = "https://media.example.com/owned.mp4"
+        run(catalog.save_discover(lambda s: s.update(india_auto_movies=True)))
+        with mock.patch.dict(os.environ, {"LICENSED_MOVIE_SOURCES_JSON": json.dumps({"1101": {"mode": "stream", "url": url}, "1103": {"mode": "embed", "url": "https://unapproved.example.com/player"}})}):
+            self.assertEqual(self.title("movie", 1101)["play"]["url"], url)
+            self.assertFalse(self.title("movie", 1102)["play"]["available"])
+            self.assertFalse(self.title("movie", 1103)["play"]["available"])
+            run(discover.sources.start("movie", 1101))
+            self.assertEqual(self.title("movie", 1101)["play"]["url"], url)
+            run(_store.update_settings({"blocked_hosts": ["media.example.com"]}))
+            self.assertFalse(self.title("movie", 1101)["play"]["available"])
+            run(_store.update_settings({"blocked_hosts": []}))
+            run(discover.sources.save("movie", 1101, "movie", "disabled", ""))
+            self.assertFalse(self.title("movie", 1101)["play"]["available"])
+
+    def test_licensed_bulk_approved_embed(self):
+        src = discover.sources
+        url = "https://player.example.com/owned-film"
+        with mock.patch.dict(src.is_allowed.__globals__, {"settings": types.SimpleNamespace(external_embed_origins=["https://player.example.com"])}):
+            with mock.patch.dict(os.environ, {"LICENSED_MOVIE_SOURCES_JSON": json.dumps({"1101": {"mode": "embed", "url": url}})}):
+                self.assertEqual(self.title("movie", 1101)["play"]["url"], url)
+        with mock.patch.dict(os.environ, {"LICENSED_MOVIE_SOURCES_JSON": "not JSON"}):
+            self.assertIsNone(src.licensed_movie(1101))
+
     def test_manual_episode_sources_and_resume(self):
         src = discover.sources
         u1 = "https://media.example.com/episode1.mp4"

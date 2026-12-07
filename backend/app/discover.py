@@ -61,7 +61,7 @@ async def _manual_title(d, kind, doc, s, user):
     db = get_db()
     why = "No enabled authorized source has been set for this title."
     if kind == "movie":
-        url = sources.usable(links.get("movie"), s, video_key)
+        url = sources.usable(sources.movie_entry(d["id"], doc), s, video_key)
         row = await db.history.find_one({"tg_id": user["tg_id"], "key": video_key(url)}) if url else None
         return {"available": bool(url), "reason": "" if url else why, "url": url, "progress": cc.progress_state(row)}
     targets = []
@@ -128,7 +128,7 @@ async def title(kind: str, tid: int, response: Response, user: dict = Depends(cu
     imdb, db = d.get("imdb_id", ""), get_db()
     d["img_base"] = settings.tmdb_image_base
     manual = await sources.get(kind, tid)
-    if manual is not None or (kind == "movie" and cc.norm_settings(s.get("discover"))["india_auto_movies"]):
+    if manual is not None or (kind == "movie" and (sources.licensed_movie(tid) is not None or cc.norm_settings(s.get("discover"))["india_auto_movies"])):
         d["play"] = await _manual_title(d, kind, manual or {}, s, user)
         return d
     if kind == "movie":

@@ -3,7 +3,7 @@ import { adminApi } from "../lib/api";
 
 type Mode = "stream" | "embed" | "disabled";
 type Entry = { mode: Mode; url: string };
-type SourceData = { title: string; imdb_id: string; manual: boolean; seasons: {number: number; name: string}[]; links: Record<string, Entry> };
+type SourceData = { title: string; imdb_id: string; manual: boolean; seasons: {number: number; name: string}[]; links: Record<string, Entry>; licensed_source?: Entry | null };
 type Ep = { number: number; name: string };
 
 export default function CatalogSources({ kind, id, close }: {kind: "movie" | "tv"; id: number; close: () => void}) {
@@ -29,7 +29,7 @@ export default function CatalogSources({ kind, id, close }: {kind: "movie" | "tv
     return () => { live = false; };
   }, [kind, season, path]);
   const key = kind === "movie" ? "movie" : `s${season}e${episode}`;
-  useEffect(() => { const entry = data?.links[key]; setMode(entry?.mode ?? "stream"); setUrl(entry?.url ?? ""); }, [data, key]);
+  useEffect(() => { const entry = data?.links[key] ?? (kind === "movie" ? data?.licensed_source : null); setMode(entry?.mode ?? "stream"); setUrl(entry?.url ?? ""); }, [data, key, kind]);
   const save = async () => {
     if (!data || (kind === "tv" && episode === null)) return;
     setSaving(true); setNote("");
@@ -45,6 +45,7 @@ export default function CatalogSources({ kind, id, close }: {kind: "movie" | "tv
     <button className="btn ghost sm" onClick={close}>Close editor</button>
     {data && <>
       <div className="hint">IMDb: {data.imdb_id || "Not listed"} · {data.manual ? "Manual sources" : "Existing default source"}</div>
+      {kind === "movie" && data.licensed_source && !data.links.movie && <div className="hint">Matched from licensed catalog. Saving here overrides the imported source.</div>}
       <div className="hint">Only enter media you have permission to stream or embed. Saving switches this title to manual-only; episodes without a saved link will be unavailable.</div>
       {kind === "tv" && <><label>Season<select className="in" disabled={saving} value={season ?? ""} onChange={e => setSeason(Number(e.target.value))}>{data.seasons.map(s => <option key={s.number} value={s.number}>{s.name}</option>)}</select></label>
         <label>Episode<select className="in" disabled={saving || !episodes.length} value={episode ?? ""} onChange={e => setEpisode(Number(e.target.value))}>{episodes.map(e => <option key={e.number} value={e.number}>{e.number}. {e.name}{data.links[`s${season}e${e.number}`]?.url ? " ✓" : ""}</option>)}</select></label></>}
