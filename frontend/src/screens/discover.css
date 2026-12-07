@@ -102,3 +102,7 @@
 .ti-cast-photo { position: relative; width: 88px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; display: grid; place-items: center; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2); }
 .ti-cast-name { margin-top: 8px; font-weight: 600; color: var(--text); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
 .ti-cast-role { margin-top: 3px; color: var(--text-2); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+
+.catalog-tools { display: grid; gap: 10px; margin: 12px 16px 18px; }
+.catalog-sort { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.catalog-sort select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #555); border-radius: 8px; padding: 8px; max-width: 70%; }

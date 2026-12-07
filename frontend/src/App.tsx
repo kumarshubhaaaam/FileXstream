@@ -215,9 +215,9 @@ export default function App() {
     api.progress({ url: playback.source_url, title: playback.title, thumbnail: playback.thumbnail, provider: playback.provider, position, duration }).catch(() => {});
   }, [playback]);
 
-  // embedded providers expose no progress, so record the play itself
+  // Legacy embeds can record an open; cooperative external players report actual progress. Never zero an existing resume position.
   useEffect(() => {
-    if (playback?.kind === "embed") api.progress({ url: playback.source_url, title: playback.title, thumbnail: playback.thumbnail, provider: playback.provider, position: 0, duration: playback.duration }).catch(() => {});
+    if (playback?.kind === "embed" && playback.provider !== "external_embed" && !playback.resume_at) api.progress({ url: playback.source_url, title: playback.title, thumbnail: playback.thumbnail, provider: playback.provider, position: 0, duration: playback.duration }).catch(() => {});
   }, [playback]);
 
   const closePlayer = () => { setPlayback(null); loadLists(); setTick((n) => n + 1); };

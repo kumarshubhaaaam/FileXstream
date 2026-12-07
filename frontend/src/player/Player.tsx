@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Sheet } from "../components/ui";
 import { fmtTime, hostOf, PROVIDER_LABEL } from "../lib/format";
 import { tg } from "../lib/tg";
+import { playerOrigin, readEmbedEvent, sendEmbedCommand } from "../lib/embedBridge";
 import type { Playback, Prefs } from "../lib/types";
 
 interface Props {
@@ -38,6 +39,10 @@ const REASONS: [string, string][] = [["illegal", "Illegal content"], ["adult", "
 export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProgress, onFail, onReport, onPrev, onNext, onEnded, queueLabel, episodeNav }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const [bridgeReady, setBridgeReady] = useState(false);
+  const [frameLoaded, setFrameLoaded] = useState(false);
+  const embedProgress = useRef<{ position: number; duration: number } | null>(null);
   const hlsRef = useRef<any>(null);
   const dashRef = useRef<any>(null);
   const hideTimer = useRef<number>(0);
@@ -78,6 +83,38 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
 
   const isEmbed = pb.kind === "embed";
   const canPip = typeof document !== "undefined" && (document as any).pictureInPictureEnabled && !isEmbed;
+
+  const bridgeOrigin = pb.provider === "external_embed" ? playerOrigin(pb.src) : null;
+  const command = (c: Parameters<typeof sendEmbedCommand>[2]) => sendEmbedCommand(iframe.current?.contentWindow, bridgeOrigin, c);
+  // Only the exact cooperative frame may report progress. Ignore all other messages.
+  useEffect(() => {
+    if (!isEmbed || !bridgeOrigin) return;
+    let ready = false;
+    let lastSaved = 0;
+    let lastPosition = -1;
+    const flush = () => {
+      const p = embedProgress.current;
+      if (p && p.position !== lastPosition) { onProgress(p.position, p.duration); lastPosition = p.position; lastSaved = Date.now(); }
+    };
+    const listener = (event: MessageEvent) => {
+      const data = readEmbedEvent(event, bridgeOrigin, iframe.current?.contentWindow ?? null);
+      if (!data) return;
+      if (data.type === "ready") {
+        if (ready) return;
+        ready = true; setBridgeReady(true);
+        if (lastTime.current > 5) sendEmbedCommand(iframe.current?.contentWindow, bridgeOrigin, { action: "seek", time: lastTime.current });
+        return;
+      }
+      if (!ready) return;
+      embedProgress.current = data;
+      lastTime.current = data.position; setCur(data.position); setDur(data.duration);
+      if (data.type === "ended" || Date.now() - lastSaved >= 10000) flush();
+    };
+    const vis = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("message", listener); window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", vis);
+    return () => { window.removeEventListener("message", listener); window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", vis); flush(); };
+  }, [isEmbed, bridgeOrigin, attempt, onProgress]);
 
   // -------- controls visibility
   const poke = useCallback(() => {
@@ -385,6 +422,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
     const r = ratioAt(e.clientX); setDrag(null);
     if (vid.current && dur) { vid.current.currentTime = r * dur; setCur(r * dur); }
   };
+  const close = () => { const v = vid.current; const p = embedProgress.current; if (p && isEmbed) onProgress(p.position, p.duration); else if (v && Number.isFinite(v.duration) && v.currentTime > 0) onProgress(v.currentTime, v.duration); onClose(); };
   const pct = dur ? ((drag !== null ? drag * dur : cur) / dur) * 100 : 0;
   const bufPct = dur ? (buffered / dur) * 100 : 0;
   const levelLabel = level < 0 ? "Auto" : levels.find((l) => l.index === level)?.label ?? "Auto";
@@ -411,15 +449,21 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
     return (
       <div className={`player embed${fs ? " fs" : ""}`} ref={root}>
         <div className="p-top embed-top" style={{ background: "#000" }}>
-          <button className="p-btn" onClick={onClose} aria-label="Close"><ChevronDown size={26} strokeWidth={1.75} /></button>
+          <button className="p-btn" onClick={close} aria-label="Close"><ChevronDown size={26} strokeWidth={1.75} /></button>
           <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{pb.provider === "external_embed" ? queueLabel || "" : `${queueLabel ? `${queueLabel} · ` : ""}${PROVIDER_LABEL[pb.provider]} player`}</div></div>
           <button className="p-btn" onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"}>{fs ? <Minimize size={22} strokeWidth={1.75} /> : <Maximize size={22} strokeWidth={1.75} />}</button>
         </div>
         {fs && <button className="p-btn embed-exit-fs" onClick={toggleFs} aria-label="Exit fullscreen"><Minimize size={22} strokeWidth={1.75} /></button>}
-        <div className="stage"><iframe key={attempt} src={pb.src} title={title} sandbox={pb.provider === "external_embed" ? "allow-scripts allow-same-origin allow-presentation" : undefined} allow={pb.provider === "external_embed" ? "autoplay; fullscreen; picture-in-picture" : "autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write"} allowFullScreen referrerPolicy={pb.provider === "external_embed" ? "no-referrer" : "strict-origin-when-cross-origin"} /></div>
+        <div className="stage"><iframe ref={iframe} key={attempt} onLoad={() => { setFrameLoaded(true); command({ action: "hello" }); }} src={pb.src} title={title} sandbox={pb.provider === "external_embed" ? "allow-scripts allow-same-origin allow-presentation" : undefined} allow={pb.provider === "external_embed" ? "autoplay; fullscreen; picture-in-picture" : "autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write"} allowFullScreen referrerPolicy={pb.provider === "external_embed" ? "no-referrer" : "strict-origin-when-cross-origin"} /></div>
         {pb.provider === "external_embed" && <div className="p-below">
           <div className="meta">If the player stays blank, the source may prohibit embedding, the link may have expired, or Telegram may not support its media format. Request a fresh, authorized embed link.</div>
-          <div className="p-actions"><button className="btn ghost sm" onClick={() => setAttempt((n) => n + 1)}><RotateCcw size={16} />Reload player</button></div>
+          <div className="p-actions"><button className="btn ghost sm" onClick={() => { setBridgeReady(false); setFrameLoaded(false); setAttempt((n) => n + 1); }}><RotateCcw size={16} />Reload player</button></div>
+          {!frameLoaded && <div className="meta" role="status">Loading player…</div>}
+          {bridgeReady && <div className="bridge-controls">
+            <div className="meta">{fmtTime(cur)} / {dur ? fmtTime(dur) : "--:--"}</div>
+            <input aria-label="Playback position" type="range" min={0} max={dur || 1} step={1} value={Math.min(cur, dur || 1)} disabled={!dur} onChange={(e) => command({ action: "seek", time: Number(e.target.value) })} />
+            <div className="p-actions"><button className="btn ghost sm" onClick={() => command({ action: "play" })}><Play size={16} />Play</button><button className="btn ghost sm" onClick={() => command({ action: "pause" })}><Pause size={16} />Pause</button><button className="btn ghost sm" onClick={() => command({ action: "seek", time: 0 })}><RotateCcw size={16} />Start over</button></div>
+          </div>}
         </div>}
         {below}
         {sheet === "report" && <ReportSheet onClose={() => setSheet(null)} onPick={(r) => { onReport(r); setSheet(null); }} />}
@@ -439,7 +483,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
 
         <div className={`p-layer${show && !error ? "" : " hide"}`}>
           <div className="p-top">
-            <button className="p-btn" onClick={onClose} aria-label="Close player"><ChevronDown size={26} strokeWidth={1.75} /></button>
+            <button className="p-btn" onClick={close} aria-label="Close player"><ChevronDown size={26} strokeWidth={1.75} /></button>
             <div className="meta-block">{!fs && <><div className="t trunc">{title}</div><div className="meta trunc">{queueLabel ? `${queueLabel} · ` : ""}{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{res ? ` · ${res}` : ""}</div></>}</div>
             {tracks.length > 0 && <button className={`p-btn${track >= 0 ? " on" : ""}`} onClick={() => setSheet("subs")} aria-label="Subtitles"><Captions size={22} strokeWidth={1.75} /></button>}
             <button className={`p-btn${fit !== "contain" || zoom > 1 ? " on" : ""}`} onClick={() => setSheet("view")} aria-label="Aspect ratio and zoom"><Ratio size={22} strokeWidth={1.75} /></button>
