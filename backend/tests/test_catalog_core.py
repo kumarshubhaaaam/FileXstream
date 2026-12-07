@@ -106,9 +106,14 @@ class Links(unittest.TestCase):
 class Settings(unittest.TestCase):
     def test_defaults_and_clamps(self):
         s = cc.norm_settings(None)
-        self.assertEqual((s["movies_count"], s["series_count"], s["update_hours"], s["movies_enabled"]), (50, 50, 24, True))
+        self.assertEqual((s["movies_count"], s["series_count"], s["update_hours"], s["movies_enabled"]), (50, 50, 24, False))  # movies are off by default, series on
         s = cc.norm_settings({"movies_count": 9999, "series_count": 0, "update_hours": -4, "movies_enabled": False, "series_enabled": 0})
         self.assertEqual((s["movies_count"], s["series_count"], s["update_hours"], s["movies_enabled"], s["series_enabled"]), (100, 1, 1, False, False))
+
+    def test_interleave(self):
+        a, b = [{"id": 1}, {"id": 2}, {"id": 3}], [{"id": 9}, {"id": 2}]
+        self.assertEqual([i["id"] for i in cc.interleave(a, b)], [1, 9, 2, 3])
+        self.assertTrue(cc.norm_settings(None)["series_india"])
 
     def test_garbage_is_survivable(self):
         s = cc.norm_settings({"order": "x", "excluded": {"movie": "y", "tv": [1, "2", "a", 1, -3, None]}, "featured": [1, {"kind": "x", "id": 1}, {"kind": "tv", "id": "7"}, {"kind": "tv", "id": 7}]})

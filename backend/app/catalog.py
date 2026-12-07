@@ -196,29 +196,39 @@ async def season(tid: int, number: int) -> dict:
 
 
 # ------------------------------------------------------------------ the automatic popular list
-async def _fetch_popular(kind: str) -> list[dict]:
+async def _fetch_popular(kind: str, india: bool = False) -> list[dict]:
+    """Global popular list; for series optionally mixed with TMDB's popular Indian series (origin country IN)."""
     pages = math.ceil(cc.MAX_COUNT / PAGE_SIZE) + 1  # one spare page: titles without a poster are skipped
+
+    def shape(results) -> list[dict]:
+        out, seen = [], set()
+        for page in results:
+            for raw in (page.get("results") or []) if isinstance(page, dict) else []:
+                it = cc.slim(kind, raw)
+                if it and it["id"] not in seen:
+                    seen.add(it["id"])
+                    out.append(it)
+        return out
+
     results = await asyncio.gather(*(tmdb(f"/{kind}/popular", page=p) for p in range(1, pages + 1)), return_exceptions=True)
     ok = [r for r in results if isinstance(r, dict)]
     if not ok:
         err = next((r for r in results if isinstance(r, cc.CatalogError)), None)
         raise err or cc.CatalogError("The metadata service returned nothing", "unreachable")
-    out, seen = [], set()
-    for page in ok:
-        for raw in page.get("results") or []:
-            it = cc.slim(kind, raw)
-            if it and it["id"] not in seen:
-                seen.add(it["id"])
-                out.append(it)
-    return out[:cc.MAX_COUNT]
+    items = shape(ok)
+    if india and kind == "tv":
+        ind = await asyncio.gather(*(tmdb("/discover/tv", with_origin_country="IN", sort_by="popularity.desc", include_adult="false", page=p) for p in range(1, 5)), return_exceptions=True)
+        items = cc.interleave(items, shape([r for r in ind if isinstance(r, dict)]))  # an Indian-list failure just leaves the global list
+    return items[:cc.MAX_COUNT]
 
 
 async def refresh(kind: str, enrich: bool = True) -> dict:
     """Re-read the popular list of one kind from TMDB and store it. Keeps the old list if TMDB fails."""
     async with _refresh_lock:
         db = get_db()
+        india = cc.norm_settings((await get_settings()).get("discover"))["series_india"]
         try:
-            items = await _fetch_popular(kind)
+            items = await _fetch_popular(kind, india)
         except cc.CatalogError as e:
             await db.catalog.update_one({"_id": kind}, {"$set": {"error": e.message, "error_at": time.time()}}, upsert=True)
             invalidate()

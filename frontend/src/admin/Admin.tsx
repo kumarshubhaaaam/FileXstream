@@ -172,6 +172,8 @@ function CatalogView() {
           <button className="switch" role="switch" aria-checked={s.auto_update} aria-label="Automatic updates" onClick={() => patch({ auto_update: !s.auto_update })} /></div>
         <div className="cell"><span className="k">Update every (hours)</span>
           <input className="in" type="number" min={1} max={168} style={{ width: 90 }} defaultValue={s.update_hours} key={s.update_hours} onBlur={(e) => { const n = Math.max(1, Math.min(168, Number(e.target.value) || 24)); if (n !== s.update_hours) patch({ update_hours: n }); }} /></div>
+        <div className="cell"><div><div className="k">Include popular Indian series</div><div className="hint">Mixes TMDB's popular Indian series (e.g. Panchayat) into Popular Series. Press Update now to apply.</div></div>
+          <button className="switch" role="switch" aria-checked={s.series_india} aria-label="Indian series" onClick={() => patch({ series_india: !s.series_india })} /></div>
         <div className="cell"><div><div className="k">Manual update</div><div className="hint">{c.movie?.updated_at ? `Movies updated ${when(c.movie.updated_at)}` : "Movies not loaded yet"} · {c.tv?.updated_at ? `Series updated ${when(c.tv.updated_at)}` : "Series not loaded yet"}</div></div>
           <button className="btn sm" disabled={!c.configured || !!busy} onClick={() => run("refresh", () => adminApi.call("POST", "/catalog/refresh", { kind: "all" }), "Catalog updated")}>{busy === "refresh" ? "Updating…" : "Update now"}</button></div>
         <div className="cell"><span className="k">Rating source</span><span className={`pill ${c.imdb_ratings ? "ok" : ""}`}>{c.imdb_ratings ? "IMDb (OMDb key set)" : "TMDB score (set OMDB_API_KEY for IMDb)"}</span></div>

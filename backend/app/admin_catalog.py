@@ -39,6 +39,7 @@ async def overview():
 class SettingsIn(BaseModel):
     movies_enabled: bool | None = None
     series_enabled: bool | None = None
+    series_india: bool | None = None
     movies_count: int | None = Field(None, ge=1, le=cc.MAX_COUNT)
     series_count: int | None = Field(None, ge=1, le=cc.MAX_COUNT)
     auto_update: bool | None = None

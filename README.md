@@ -83,7 +83,7 @@ Tests: `backend/tests/test_hdplay4u_core.py` (link parsing, API parsing) and `te
 
 ## 2d. Popular Movies & Series
 
-The homepage shows **Popular Movies** and **Popular Series** rails (up to 50 each, "See all" opens the full list with infinite scroll). Tapping a title opens its page: poster, description, genres, runtime, rating, **Watch Now** and **Save**. Series add a season selector and an episode list (thumbnail, number, title, duration, air date, per-episode progress), **Resume / Next** on the main button, and Previous / Next episode inside the player.
+Movies are **off by default** (Admin -> Movies & Series -> Popular Movies switch turns them on); **Popular Series** also mixes in TMDB's popular Indian series (Panchayat etc.; switch in Admin). The homepage shows **Popular Movies** (when on) and **Popular Series** rails (up to 50 each, "See all" opens the full list with infinite scroll). Tapping a title opens its page: poster, description, genres, runtime, rating, **Watch Now** and **Save**. Series add a season selector and an episode list (thumbnail, number, title, duration, air date, per-episode progress), **Resume / Next** on the main button, and Previous / Next episode inside the player.
 
 **Metadata** comes from TMDB's official API. Set `TMDB_API_KEY` (or `TMDB_ACCESS_TOKEN`) in `.env`; without it the sections stay hidden. IMDb ratings need an optional `OMDB_API_KEY`; without it each card shows the TMDB score and says "TMDB" (a score is never labelled IMDb unless it is). The TMDB attribution line is in Profile, as TMDB's terms require.
 

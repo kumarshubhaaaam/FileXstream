@@ -197,7 +197,7 @@ def parse_title_link(url: str) -> tuple[str, int] | None:
 
 # ------------------------------------------------------------------ admin settings (stored under settings.discover)
 DEFAULTS = {
-    "movies_enabled": True, "series_enabled": True,
+    "movies_enabled": False, "series_enabled": True, "series_india": True,  # movies are off until the admin switches them on
     "movies_count": DEFAULT_COUNT, "series_count": DEFAULT_COUNT,
     "auto_update": True, "update_hours": 24,
     "featured_enabled": True, "featured": [],
@@ -228,13 +228,24 @@ def norm_settings(raw) -> dict:
     flag = lambda k: bool(r[k]) if k in r else DEFAULTS[k]  # noqa: E731
     clamp = lambda v, lo, hi, d: max(lo, min(hi, _int(v, d))) if v is not None else d  # noqa: E731
     return {
-        "movies_enabled": flag("movies_enabled"), "series_enabled": flag("series_enabled"),
+        "movies_enabled": flag("movies_enabled"), "series_enabled": flag("series_enabled"), "series_india": flag("series_india"),
         "movies_count": clamp(r.get("movies_count"), 1, MAX_COUNT, DEFAULT_COUNT),
         "series_count": clamp(r.get("series_count"), 1, MAX_COUNT, DEFAULT_COUNT),
         "auto_update": flag("auto_update"), "update_hours": clamp(r.get("update_hours"), 1, 168, 24),
         "featured_enabled": flag("featured_enabled"), "featured": feats[:MAX_FEATURED],
         "order": {k: _ids(order.get(k)) for k in KINDS}, "excluded": {k: _ids(excl.get(k)) for k in KINDS},
     }
+
+
+def interleave(a: list[dict], b: list[dict]) -> list[dict]:
+    """a1 b1 a2 b2 ... without duplicates (used to mix popular Indian series into the global popular list)."""
+    out, seen = [], set()
+    for i in range(max(len(a), len(b))):
+        for src in (a, b):
+            if i < len(src) and src[i]["id"] not in seen:
+                seen.add(src[i]["id"])
+                out.append(src[i])
+    return out
 
 
 def kind_enabled(s: dict, kind: str) -> bool:

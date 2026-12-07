@@ -62,6 +62,9 @@ async def safe_request(method, url, headers=None, timeout=None, read_limit=0):
     if st == 200 and "omdbapi" not in p.netloc:
         parts = path.replace("/3/", "/").strip("/").split("/")
         if parts[1] == "popular": body = _popular(parts[0], int(q["page"][0]))
+        elif parts[0] == "discover":
+            pg = int(q["page"][0]); assert q["with_origin_country"] == ["IN"]
+            body = {"results": [{"id": 9000 + pg * 100 + i, "name": f"Indian {pg}-{i}", "first_air_date": "2021-01-01", "poster_path": f"/i{9000 + pg * 100 + i:06d}.jpg", "vote_average": 8, "vote_count": 50} for i in range(20)]}
         elif parts[0] == "search": body = {"results": [_detail(parts[1], 77)]}
         elif len(parts) == 4 and parts[2] == "season":
             n = int(parts[3]); body = {"name": f"Season {n}", "episodes": [{"episode_number": i, "name": f"Ep {i}", "air_date": ("2999-01-01" if MODE.get("future") == i else "2020-01-0%d" % i), "runtime": 40, "still_path": f"/s{i:06d}.jpg"} for i in range(1, 4)]}
@@ -159,9 +162,25 @@ class Flow(unittest.TestCase):
         _db.c.clear(); CALLS.clear(); MODE.clear(); catalog.invalidate(); _store._cache = None
         cfg()
         self._sleep = mock.patch.object(catalog.asyncio, "sleep", new=mock.AsyncMock()); self._sleep.start()
+        run(catalog.save_discover(lambda s: s.update(movies_enabled=True, series_india=False)))  # most tests exercise both sections, global lists only
 
     def tearDown(self):
         self._sleep.stop(); cfg(tmdb_api_key="", tmdb_access_token="", omdb_api_key="")
+
+    def test_movies_off_by_default_series_on(self):
+        _db.c.clear(); catalog.invalidate(); _store._cache = None
+        h = run(catalog.home())
+        self.assertEqual((h["movies"], h["series"]["total"]), (None, 50))
+
+    def test_indian_series_mixed_in(self):
+        run(catalog.save_discover(lambda s: s.update(series_india=True)))
+        ids = [i["id"] for i in run(catalog.home())["series"]["items"]]
+        self.assertTrue(any(i >= 9000 for i in ids) and any(i < 9000 for i in ids))
+        self.assertTrue(ids[1] >= 9000)  # alternates: global, Indian, global, ...
+        self.assertEqual(len(ids), len(set(ids)))
+        n = len(CALLS); self.assertTrue(any("discover/tv" in u for u in CALLS))
+        run(catalog.save_discover(lambda s: s.update(series_india=False))); run(catalog.refresh("tv", enrich=False))
+        self.assertFalse(any(i >= 9000 for i in [x["id"] for x in run(catalog.home())["series"]["items"]]))
 
     def test_unconfigured_is_empty_and_makes_no_requests(self):
         cfg(tmdb_api_key="")
@@ -302,7 +321,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(r[0]["id"], 77); self.assertEqual(run(catalog.search("movie", "a")), [])
 
     def test_scheduler_due_logic(self):
-        s = cc.norm_settings({"update_hours": 24})
+        s = cc.norm_settings({"update_hours": 24, "movies_enabled": True})
         self.assertTrue(run(catalog._due("movie", s)))  # never loaded
         run(catalog.refresh("movie", enrich=False))
         self.assertFalse(run(catalog._due("movie", s)))
