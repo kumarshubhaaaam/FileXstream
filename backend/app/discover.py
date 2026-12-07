@@ -2,13 +2,13 @@
 
 Metadata only. Playback itself stays on the existing path: every Watch / episode button hands the link built here to
 POST /api/resolve, so credits, ads, blocklists, provider switches and watch history behave exactly as for a pasted link.
-A title is only marked playable when the authorized HDPlay4u source is enabled and configured for it.
+Manually curated sources take precedence and are independent of metadata refreshes. Unconfigured entries are unavailable.
 """
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from . import catalog, catalog_core as cc, hdplay4u
+from . import catalog, catalog_core as cc, hdplay4u, catalog_sources as sources
 from .api import video_key
 from .config import settings
 from .db import get_db
@@ -56,6 +56,49 @@ def _why(src: dict, kind: str, imdb: str) -> str:
     return ""
 
 
+async def _manual_title(d, kind, doc, s, user):
+    links = doc.get("links", {})
+    db = get_db()
+    why = "No enabled authorized source has been set for this title."
+    if kind == "movie":
+        url = sources.usable(links.get("movie"), s, video_key)
+        row = await db.history.find_one({"tg_id": user["tg_id"], "key": video_key(url)}) if url else None
+        return {"available": bool(url), "reason": "" if url else why, "url": url, "progress": cc.progress_state(row)}
+    targets = []
+    for key, entry in links.items():
+        m = re.fullmatch(r"s(\d+)e(\d+)", key)
+        url = sources.usable(entry, s, video_key)
+        if m and url:
+            sn, ep = map(int, m.groups())
+            if any(x["number"] == sn and ep <= x["episodes"] for x in d.get("seasons", [])):
+                targets.append({"season": sn, "episode": ep, "url": url})
+    targets.sort(key=lambda x: (x["season"] == 0, x["season"], x["episode"]))
+    if not targets:
+        return {"available": False, "reason": why, "start": None, "resume": None}
+    # Only offer aired episodes. Query cached metadata for the configured seasons.
+    aired = {}
+    for sn in set(x["season"] for x in targets):
+        try:
+            sd = await catalog.season(d["id"], sn)
+            aired[sn] = {e["number"] for e in sd["episodes"] if e["aired"]}
+        except cc.CatalogError:
+            aired[sn] = set()
+    targets = [x for x in targets if x["episode"] in aired[x["season"]]]
+    if not targets:
+        return {"available": False, "reason": why, "start": None, "resume": None}
+    keys = [video_key(x["url"]) for x in targets]
+    rows = await db.history.find({"tg_id": user["tg_id"], "key": {"$in": keys}}).to_list(len(keys) + 1)
+    seen = {r["key"]: r for r in rows}
+    resume = None
+    watched = [(i, seen[k]) for i, k in enumerate(keys) if k in seen]
+    if watched:
+        i, row = max(watched, key=lambda x: x[1].get("updated_at", 0))
+        j = i + 1 if row.get("finished") else i
+        if j < len(targets):
+            resume = {**targets[j], "after_finished": bool(row.get("finished")), **cc.progress_state(None if row.get("finished") else row)}
+    return {"available": True, "reason": "", "start": targets[0], "resume": resume}
+
+
 @router.get("/home", dependencies=[rate_limit("disc-home", settings.rate_default)])
 async def home(response: Response, user: dict = Depends(current_user)):
     response.headers["Cache-Control"] = "private, max-age=60"
@@ -84,6 +127,10 @@ async def title(kind: str, tid: int, response: Response, user: dict = Depends(cu
     src = await _source(s)
     imdb, db = d.get("imdb_id", ""), get_db()
     d["img_base"] = settings.tmdb_image_base
+    manual = await sources.get(kind, tid)
+    if manual is not None:
+        d["play"] = await _manual_title(d, kind, manual, s, user)
+        return d
     if kind == "movie":
         url = cc.play_url(src["host"], "movie", imdb)
         why = _why(src, "movie", imdb) or ("This title has been blocked by moderators." if url and video_key(url) in src["blocked"] else "")
@@ -123,8 +170,12 @@ async def season(tid: int, number: int, response: Response, user: dict = Depends
     imdb = d.get("imdb_id", "")
     usable = not _why(src, "episode", imdb)
     eps = [dict(e) for e in sd["episodes"]]
+    manual = await sources.get("tv", tid)
     for e in eps:
-        e["url"] = cc.play_url(src["host"], "tv", imdb, number, e["number"]) if usable else ""
+        if manual is not None:
+            e["url"] = sources.usable(manual.get("links", {}).get(sources.slot("tv", number, e["number"])), s, video_key)
+        else:
+            e["url"] = cc.play_url(src["host"], "tv", imdb, number, e["number"]) if usable else ""
     keys = {video_key(e["url"]): e for e in eps if e["url"]}
     rows = await get_db().history.find({"tg_id": user["tg_id"], "key": {"$in": list(keys)}}).to_list(len(keys) + 1) if keys else []
     seen = {r["key"]: r for r in rows}
@@ -135,4 +186,7 @@ async def season(tid: int, number: int, response: Response, user: dict = Depends
             e.update(cc.progress_state(None))
         e["playable"] = bool(e["url"]) and e["aired"] and video_key(e["url"]) not in src["blocked"]
     response.headers["Cache-Control"] = "no-store"  # carries this user's watch progress
+    if manual is not None:
+        available = any(e["playable"] for e in eps)
+        return {"number": number, "name": sd["name"], "episodes": eps, "available": available, "reason": "" if available else "No enabled authorized episode sources."}
     return {"number": number, "name": sd["name"], "episodes": eps, "available": usable, "reason": "" if usable else _why(src, "episode", imdb)}

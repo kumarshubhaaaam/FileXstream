@@ -66,6 +66,9 @@ async def safe_request(method, url, headers=None, timeout=None, read_limit=0):
             pg = int(q["page"][0]); assert q["with_origin_country"] == ["IN"]
             body = {"results": [{"id": 9000 + pg * 100 + i, "name": f"Indian {pg}-{i}", "first_air_date": "2021-01-01", "poster_path": f"/i{9000 + pg * 100 + i:06d}.jpg", "vote_average": 8, "vote_count": 50} for i in range(20)]}
         elif parts[0] == "search": body = {"results": [_detail(parts[1], 77)]}
+        elif parts[0] == "find":
+            assert q["external_source"] == ["imdb_id"]
+            body = {"movie_results": [_detail("movie", 77), {**_detail("movie", 78), "adult": True}], "tv_results": [_detail("tv", 88)]}
         elif len(parts) == 4 and parts[2] == "season":
             n = int(parts[3]); body = {"name": f"Season {n}", "episodes": [{"episode_number": i, "name": f"Ep {i}", "air_date": ("2999-01-01" if MODE.get("future") == i else "2020-01-0%d" % i), "runtime": 40, "still_path": f"/s{i:06d}.jpg"} for i in range(1, 4)]}
         elif len(parts) == 2:
@@ -107,8 +110,12 @@ class Col:
         i = flt["_id"]; d = self.docs.get(i)
         if d is None:
             if not upsert: return
-            d = self.docs[i] = {"_id": i}
-        for k, v in upd.get("$set", {}).items(): d[k] = copy.deepcopy(v)
+            d = self.docs[i] = {"_id": i, **copy.deepcopy(upd.get("$setOnInsert", {}))}
+        for k, v in upd.get("$set", {}).items():
+            parent = d
+            parts = k.split(".")
+            for part in parts[:-1]: parent = parent.setdefault(part, {})
+            parent[parts[-1]] = copy.deepcopy(v)
     async def update_many(self, flt, upd):
         for i in flt["_id"]["$in"]:
             if i in self.docs: self.docs[i].update(upd["$set"])
@@ -320,6 +327,11 @@ class Flow(unittest.TestCase):
         r = run(catalog.search("movie", "matrix"))
         self.assertEqual(r[0]["id"], 77); self.assertEqual(run(catalog.search("movie", "a")), [])
 
+    def test_imdb_search(self):
+        self.assertEqual([x["id"] for x in run(catalog.search("movie", "tt0000077"))], [77])
+        self.assertEqual([x["id"] for x in run(catalog.search("tv", "TT0000088"))], [88])
+        self.assertTrue(any("/find/tt0000088" in u for u in CALLS))
+
     def test_scheduler_due_logic(self):
         s = cc.norm_settings({"update_hours": 24, "movies_enabled": True})
         self.assertTrue(run(catalog._due("movie", s)))  # never loaded
@@ -356,6 +368,45 @@ class DiscoverApi(unittest.TestCase):
         _db.history.docs[key] = {"_id": key, "tg_id": 42, "key": key, "url": url, "position": 0, "duration": 0, "finished": False, "updated_at": 1, **kw}
 
     def title(self, kind, tid): return run(discover.title(kind, tid, self.R(), self.USER))
+
+    def test_manual_movie_source_and_remove(self):
+        src = discover.sources
+        url = "https://media.example.com/sample.mp4"
+        run(src.start("movie", 1101))
+        self.assertFalse(self.title("movie", 1101)["play"]["available"])
+        run(src.save("movie", 1101, "movie", "stream", url))
+        self.assertEqual(self.title("movie", 1101)["play"]["url"], url)
+        run(src.start("movie", 1101))
+        self.assertEqual(self.title("movie", 1101)["play"]["url"], url)
+        run(_store.update_settings({"providers": {"mp4": False}}))
+        self.assertFalse(self.title("movie", 1101)["play"]["available"])
+        run(_store.update_settings({"providers": {"mp4": True}}))
+        run(src.save("movie", 1101, "movie", "disabled", ""))
+        self.assertFalse(self.title("movie", 1101)["play"]["available"])
+
+    def test_manual_episode_sources_and_resume(self):
+        src = discover.sources
+        u1 = "https://media.example.com/episode1.mp4"
+        u2 = "https://media.example.com/episode2.m3u8"
+        run(src.save("tv", 5100, src.slot("tv", 1, 1), "stream", u1))
+        run(src.save("tv", 5100, src.slot("tv", 1, 2), "stream", u2))
+        p = self.title("tv", 5100)["play"]
+        self.assertEqual(p["start"]["url"], u1)
+        self.hist(u1, finished=True)
+        self.assertEqual(self.title("tv", 5100)["play"]["resume"]["url"], u2)
+        eps = run(discover.season(5100, 1, self.R(), self.USER))["episodes"]
+        self.assertEqual([e["url"] for e in eps], [u1, u2, ""])
+        run(_store.update_settings({"blocked_hosts": ["media.example.com"]}))
+        self.assertFalse(self.title("tv", 5100)["play"]["available"])
+
+    def test_manual_modes(self):
+        src = discover.sources
+        with mock.patch.dict(src.is_allowed.__globals__, {"settings": types.SimpleNamespace(external_embed_origins=["https://player.example.com"])}):
+            self.assertEqual(src.provider_for("embed", "https://player.example.com/embed/123"), "external_embed")
+            self.assertIsNone(src.provider_for("stream", "https://player.example.com/embed/123"))
+            self.assertIsNone(src.provider_for("embed", "https://other.example.com/embed/123"))
+            self.assertIsNone(src.provider_for("embed", "https://player.example.com/clip.mp4"))
+            self.assertIsNone(src.provider_for("stream", "http://media.example.com/video.mp4"))
 
     def test_movie_needs_an_authorized_movie_source(self):
         d = self.title("movie", 1101)

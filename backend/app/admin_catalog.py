@@ -2,7 +2,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import catalog, catalog_core as cc
+from . import catalog, catalog_core as cc, catalog_sources as sources
+from .ssrf import validate_url, UnsafeURL
 from .config import settings
 from .security import admin_required, rate_limit
 from .settings_store import get_settings
@@ -99,6 +100,7 @@ async def add(kind: str, b: TitleIn):
         cur["order"][kind] = [b.id, *[i for i in cur["order"][kind] if i != b.id]]
         cur["excluded"][kind] = [i for i in cur["excluded"][kind] if i != b.id]
 
+    await sources.start(kind, b.id)
     await catalog.save_discover(edit)
     return {"ok": True}
 
@@ -146,4 +148,54 @@ async def featured(b: FeaturedIn):
         if f.get("kind") not in cc.KINDS or not isinstance(f.get("id"), int):
             raise HTTPException(422, "Each featured item needs a kind (movie|tv) and a numeric id")
     await catalog.save_discover(lambda cur: cur.__setitem__("featured", b.items))
+    return {"ok": True}
+
+
+@router.get("/{kind}/{tid}/sources", dependencies=auth)
+async def read_sources(kind: str, tid: int):
+    kind = _kind(kind)
+    try:
+        d = await catalog.detail(kind, tid)
+    except cc.CatalogError as e:
+        raise _http(e)
+    doc = await sources.get(kind, tid)
+    return {"title": d["title"], "imdb_id": d.get("imdb_id", ""), "seasons": d.get("seasons", []),
+            "manual": doc is not None, "links": (doc or {}).get("links", {})}
+
+
+@router.get("/tv/{tid}/sources/season/{number}", dependencies=auth)
+async def source_episodes(tid: int, number: int):
+    try:
+        return await catalog.season(tid, number)
+    except cc.CatalogError as e:
+        raise _http(e)
+
+
+class SourceIn(BaseModel):
+    mode: str = Field(pattern="^(stream|embed|disabled)$")
+    url: str = Field("", max_length=2048)
+    season: int = Field(0, ge=0, le=999)
+    episode: int = Field(0, ge=0, le=9999)
+
+
+@router.put("/{kind}/{tid}/sources", dependencies=[*auth, rate_limit("catalog-edit", 60)])
+async def set_source(kind: str, tid: int, b: SourceIn):
+    kind = _kind(kind)
+    try:
+        await catalog.detail(kind, tid)
+        if kind == "tv":
+            sd = await catalog.season(tid, b.season)
+            if not any(e["number"] == b.episode for e in sd["episodes"]):
+                raise HTTPException(422, "Select an existing episode")
+    except cc.CatalogError as e:
+        raise _http(e)
+    url = b.url.strip() if b.mode != "disabled" else ""
+    if b.mode != "disabled":
+        if not sources.provider_for(b.mode, url):
+            raise HTTPException(422, "Use an HTTPS direct MP4/WebM/MKV/HLS/DASH URL or an approved HTTPS embed origin")
+        try:
+            url, _, _ = await validate_url(url)
+        except (UnsafeURL, ValueError):
+            raise HTTPException(422, "The media URL is invalid or not publicly reachable")
+    await sources.save(kind, tid, sources.slot(kind, b.season, b.episode), b.mode, url)
     return {"ok": True}

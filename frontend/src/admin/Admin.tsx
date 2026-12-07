@@ -1,6 +1,7 @@
 import { Activity, BarChart3, Clapperboard, CircleDollarSign, Film, Flag, LogOut, Megaphone, Server, ToggleLeft, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Logo from "../components/Logo";
+import CatalogSources from "./CatalogSources";
 import { adminApi, ApiError } from "../lib/api";
 
 type View = "overview" | "users" | "providers" | "catalog" | "savefiles" | "ads" | "announcements" | "moderation" | "health";
@@ -102,6 +103,7 @@ function CatalogView() {
   const [note, setNote] = useState("");
   const [q, setQ] = useState<Record<string, string>>({ movie: "", tv: "" });
   const [found, setFound] = useState<Record<string, CatCard[]>>({ movie: [], tv: [] });
+  const [editor, setEditor] = useState<{kind: "movie" | "tv"; id: number} | null>(null);
   if (err) return <p className="err">{err}</p>;
   if (!c) return <p className="sub">Loading…</p>;
   const s = c.settings;
@@ -135,12 +137,12 @@ function CatalogView() {
           <input className="in" type="number" min={1} max={100} style={{ width: 90 }} defaultValue={s[countKey]} key={s[countKey]} onBlur={(e) => { const n = Math.max(1, Math.min(100, Number(e.target.value) || 50)); if (n !== s[countKey]) patch({ [countKey]: n }); }} /></div>
         <div className="pad form">
           <form className="toolbar" style={{ margin: 0 }} onSubmit={(e) => { e.preventDefault(); search(kind); }}>
-            <input className="in" placeholder={`Search TMDB to add a ${kind === "movie" ? "movie" : "series"}`} value={q[kind]} onChange={(e) => setQ({ ...q, [kind]: e.target.value })} />
+            <input className="in" placeholder={`Search ${kind === "movie" ? "movie" : "series"} by title or IMDb ID (tt...)`} value={q[kind]} onChange={(e) => setQ({ ...q, [kind]: e.target.value })} />
             <button className="btn sm">Search</button>
           </form>
           {found[kind].map((x) => (
             <div key={x.id} style={{ display: "flex", gap: 10, alignItems: "center" }}>{thumb(x.poster)}<span style={{ flex: 1 }}>{x.title} <span className="sub">{x.year || ""}</span></span>
-              <button className="btn ghost sm" disabled={!!busy} onClick={() => run("add", async () => { await adminApi.call("POST", `/catalog/${kind}/add`, { id: x.id }); setFound({ ...found, [kind]: [] }); }, "Added to the top")}>Add</button></div>
+              <button className="btn ghost sm" disabled={!!busy} onClick={() => run("add", async () => { await adminApi.call("POST", `/catalog/${kind}/add`, { id: x.id }); setFound({ ...found, [kind]: [] }); setEditor({kind, id: x.id}); }, "Added to the top — set a playback source")}>Add</button></div>
           ))}
         </div>
         {!d || !d.items.length ? <div className="pad sub">{d?.error ? `Last update failed: ${d.error}` : "Nothing loaded yet. Use Update now."}</div> : (
@@ -152,6 +154,7 @@ function CatalogView() {
                   <button className="btn ghost sm" disabled={!!busy || i === d.items.length - 1} onClick={() => move(kind, d.items, i, i + 1)} aria-label="Move down">↓</button>{" "}
                   <button className="btn ghost sm" disabled={!!busy || i === 0} onClick={() => move(kind, d.items, i, 0)}>Top</button>{" "}
                   <button className="btn ghost sm" disabled={!!busy || (!isFeat(kind, x.id) && feat.length >= 6)} onClick={() => setFeat(isFeat(kind, x.id) ? feat.filter((f) => !(f.kind === kind && f.id === x.id)) : [...feat, { kind, id: x.id }])}>{isFeat(kind, x.id) ? "Unfeature" : "Feature"}</button>{" "}
+                  <button className="btn ghost sm" disabled={!!busy} onClick={() => { setEditor({kind, id: x.id}); window.scrollTo({top: 0, behavior: "smooth"}); }}>Edit source</button>{" "}
                   <button className="btn danger sm" disabled={!!busy} onClick={() => run("rm", () => adminApi.call("DELETE", `/catalog/${kind}/${x.id}`))}>Remove</button></td></tr>))}
           </tbody></table></div>)}
         {d && d.removed.length > 0 && (
@@ -165,6 +168,7 @@ function CatalogView() {
 
   return (
     <>
+      {editor && <CatalogSources key={`${editor.kind}:${editor.id}`} {...editor} close={() => setEditor(null)} />}
       {!c.configured && <div className="panel"><div className="pad">Set <span className="mono">TMDB_API_KEY</span> (or <span className="mono">TMDB_ACCESS_TOKEN</span>) in the server environment. Until then the Popular sections stay hidden for users.</div></div>}
       {note && <p className="meta" style={{ marginBottom: 12 }} role="status">{note}</p>}
       <div className="panel"><h2>Catalog updates</h2>

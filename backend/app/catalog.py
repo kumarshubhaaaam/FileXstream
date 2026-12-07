@@ -377,8 +377,13 @@ async def search(kind: str, q: str) -> list[dict]:
     q = q.strip()
     if kind not in cc.KINDS or len(q) < 2:
         return []
-    raw = await tmdb(f"/search/{kind}", query=q[:100], include_adult="false", page=1)
-    out = [cc.slim(kind, r) for r in (raw.get("results") or [])[:12]]
+    if cc.IMDB_ID.fullmatch(q.lower()):
+        raw = await tmdb(f"/find/{q.lower()}", external_source="imdb_id")
+        results = raw.get("movie_results" if kind == "movie" else "tv_results") or []
+    else:
+        raw = await tmdb(f"/search/{kind}", query=q[:100], include_adult="false", page=1)
+        results = raw.get("results") or []
+    out = [cc.slim(kind, r) for r in results[:12] if isinstance(r, dict) and not r.get("adult")]
     return [cc.card(x) for x in out if x]
 
 
