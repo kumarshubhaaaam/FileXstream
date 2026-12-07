@@ -425,6 +425,45 @@ class DiscoverApi(unittest.TestCase):
             run(discover.sources.save("movie", 1101, "movie", "disabled", ""))
             self.assertFalse(self.title("movie", 1101)["play"]["available"])
 
+    def test_admin_json_import_live_and_preserve_manual(self):
+        url = "https://media.example.com/owned.mp4"
+        existing = "https://media.example.com/old.mp4"
+        run(discover.sources.save("movie", 1102, "movie", "stream", existing))
+        raw = json.dumps({"1101": {"mode": "stream", "url": url}, "1102": {"mode": "stream", "url": url}})
+        b = admin_catalog.BulkMovieSourcesIn(json_text=raw, rights_confirmed=True)
+        self.assertEqual(run(admin_catalog.import_movie_sources(b)), {"saved": [1101], "skipped": [1102]})
+        self.assertEqual(self.title("movie", 1101)["play"]["url"], url)
+        self.assertEqual(self.title("movie", 1102)["play"]["url"], existing)
+        b.overwrite = True
+        self.assertEqual(run(admin_catalog.import_movie_sources(b))["saved"], [1101, 1102])
+        self.assertEqual(self.title("movie", 1102)["play"]["url"], url)
+
+    def test_admin_json_import_rejects_invalid_before_writing(self):
+        valid = {"mode": "stream", "url": "https://media.example.com/owned.mp4"}
+        for raw, confirmed in [(json.dumps({"1101": valid}), False), ('not json', True), ('{"1101":{},"1101":{}}', True), (json.dumps({"1101": valid, "bad": valid}), True), (json.dumps({"1101": valid, "1102": {"mode": "embed", "url": "https://unapproved.example.com/player"}}), True)]:
+            with self.assertRaises(HTTPException):
+                run(admin_catalog.import_movie_sources(admin_catalog.BulkMovieSourcesIn(json_text=raw, rights_confirmed=confirmed)))
+            self.assertIsNone(run(discover.sources.get("movie", 1101)))
+
+    def test_admin_json_import_validates_approved_embed_and_dns(self):
+        src = discover.sources
+        url = "https://player.example.com/owned-film"
+        raw = json.dumps({"1101": {"mode": "embed", "url": url}})
+        b = admin_catalog.BulkMovieSourcesIn(json_text=raw, rights_confirmed=True)
+        with mock.patch.dict(src.is_allowed.__globals__, {"settings": types.SimpleNamespace(external_embed_origins=["https://player.example.com"])}):
+            with mock.patch.object(admin_catalog, "validate_url", side_effect=UnsafeURL("blocked")):
+                with self.assertRaises(HTTPException): run(admin_catalog.import_movie_sources(b))
+                self.assertIsNone(run(src.get("movie", 1101)))
+            self.assertEqual(run(admin_catalog.import_movie_sources(b))["saved"], [1101])
+            self.assertEqual(self.title("movie", 1101)["play"]["url"], url)
+
+    def test_admin_json_import_keeps_environment_fallback(self):
+        url = "https://media.example.com/owned.mp4"
+        with mock.patch.dict(os.environ, {"LICENSED_MOVIE_SOURCES_JSON": json.dumps({"1103": {"mode": "stream", "url": url}})}):
+            raw = json.dumps({"1101": {"mode": "stream", "url": url}})
+            run(admin_catalog.import_movie_sources(admin_catalog.BulkMovieSourcesIn(json_text=raw, rights_confirmed=True)))
+            self.assertEqual(self.title("movie", 1103)["play"]["url"], url)
+
     def test_licensed_bulk_approved_embed(self):
         src = discover.sources
         url = "https://player.example.com/owned-film"

@@ -228,3 +228,64 @@ async def set_source(kind: str, tid: int, b: SourceIn):
             raise HTTPException(422, "The media URL is invalid or not publicly reachable")
     await sources.save(kind, tid, sources.slot(kind, b.season, b.episode), b.mode, url)
     return {"ok": True}
+
+
+class BulkMovieSourcesIn(BaseModel):
+    json_text: str = Field(min_length=2, max_length=250000)
+    rights_confirmed: bool = False
+    overwrite: bool = False
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
+
+
+@router.post('/movie-sources/import', dependencies=[*auth, rate_limit('catalog-bulk-source', 6)])
+async def import_movie_sources(b: BulkMovieSourcesIn):
+    """Import explicit licensed movie sources; no URL guessing or catalog additions."""
+    import json
+    import re
+    if not b.rights_confirmed:
+        raise HTTPException(422, 'Confirm you have streaming and embedding rights for every source.')
+    try:
+        data = json.loads(b.json_text, object_pairs_hook=_unique_json_object)
+    except (ValueError, RecursionError):
+        raise HTTPException(422, 'Invalid JSON or duplicate key. Use a JSON object with unique TMDB IDs.')
+    if not isinstance(data, dict) or not 1 <= len(data) <= 100:
+        raise HTTPException(422, 'Paste between 1 and 100 movie sources per import.')
+    prepared = []
+    errors = []
+    for key, entry in data.items():
+        if not re.fullmatch(r'[1-9][0-9]{0,8}', key):
+            errors.append('Invalid numeric TMDB movie ID.'); continue
+        if not isinstance(entry, dict) or set(entry) != {'mode', 'url'}:
+            errors.append(f'{key}: expected an object with mode and url.'); continue
+        mode, url = entry['mode'], entry['url']
+        if not isinstance(mode, str) or mode not in ('stream', 'embed') or not isinstance(url, str) or len(url) > 2048 or not sources.provider_for(mode, url.strip()):
+            errors.append(f'{key}: use a supported HTTPS stream or an approved HTTPS embed.'); continue
+        prepared.append((int(key), mode, url.strip()))
+    if errors:
+        raise HTTPException(422, ' '.join(errors[:10]) + (' More entries have errors.' if len(errors) > 10 else ''))
+    # Validate every URL before changing any source. Existing SSRF and provider policies remain in force.
+    validated = []
+    for tid, mode, url in prepared:
+        try:
+            url, _, _ = await validate_url(url)
+        except (UnsafeURL, ValueError):
+            errors.append(f'{tid}: URL is invalid or does not resolve to a permitted address.'); continue
+        validated.append((tid, mode, url))
+    if errors:
+        raise HTTPException(422, ' '.join(errors[:10]))
+    saved, skipped = [], []
+    for tid, mode, url in validated:
+        doc = await sources.get('movie', tid)
+        if not b.overwrite and 'movie' in (doc or {}).get('links', {}):
+            skipped.append(tid); continue
+        await sources.save('movie', tid, 'movie', mode, url)
+        saved.append(tid)
+    return {'saved': saved, 'skipped': skipped}
