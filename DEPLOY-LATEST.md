@@ -1,4 +1,4 @@
-# Catalog build 2026-12-07.3
+# File XStream deployment
 
 Upload source to your existing repository. On your existing VPS, from the existing Compose project directory:
 
@@ -11,7 +11,7 @@ sudo docker compose ps
 
 Keep the existing .env and MongoDB volume. Do not run `docker compose down -v`. The app port is bound to 127.0.0.1:8000 for a local HTTPS reverse proxy. Check the existing proxy before changing its setup.
 
-Reload the admin page. Under Movies & Series, look for Catalog build: 2026-12-07.3, India auto movies, Clear all and Edit source. Metadata import does not grant playback rights. Configure playback only for content and providers you are authorized to use.
+Reload the admin page. Under Movies & Series, look for Catalog build: 2026-12-07.5, JSON-only movie catalog, Movie Sources · JSON Import, Clear all and Edit source. Metadata import does not grant playback rights. Configure playback only for content and providers you are authorized to use.
 
 ## Bulk licensed movie sources
 
@@ -26,3 +26,11 @@ After deploying the updated image, open Admin → Movies & Series → Movie Sour
 ```
 
 Use your own licensed URLs; approved HTTPS embed origins still follow the existing configuration. Maximum 100 entries per import. Confirm streaming rights. Existing explicit sources (even disabled entries) are skipped unless overwrite is checked. Import saves sources, not homepage selections; matching existing or future catalog titles will use them. Existing environment-based fallback stays in place. No new environment variable or restart is needed for future imports. URL checks do not confirm actual playback availability or licensing. Database writes are per entry; a database failure mid-import can leave earlier validated entries saved.
+
+## Catalog build 2026-12-07.5: JSON-only movies and cast
+
+Popular Movies and movie entries in Featured are now limited to movies selected through a successful admin JSON import. The automatic popularity mode is removed from the admin and cannot be enabled through the settings API. Series remain manually curated. Saved items and watch history are not modified.
+
+Existing databases do not record whether old sources were saved through JSON or through an individual editor. Therefore this version starts with an empty movie selection registry, while preserving all source records and user data. Re-import your authorized JSON once to select those movies. Identical previously stored sources are re-selected without checking overwrite; changed or disabled sources require explicit overwrite. New valid imports append to the current selection; use Clear all within Popular Movies to start over (the underlying source records are retained). Removal never fills a slot with another movie. Imports validate all URLs and movie metadata before source writes. Movie metadata and cast credits come from TMDB, with up to 15 cast members, character names and available profile images. Old cached title details are refreshed once when opened to include credits.
+
+No new environment variables. Continue using the existing TMDB key and approved player settings. Playback URL validation and rights confirmation remain unchanged. No new video processing, provider scraping or URL generation.

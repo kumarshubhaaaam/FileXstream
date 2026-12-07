@@ -77,7 +77,7 @@ def pick_rating(tmdb_vote, tmdb_votes, imdb) -> tuple[float | None, str]:
 # ------------------------------------------------------------------ TMDB -> our shapes
 def slim(kind: str, raw: dict, imdb_rating: float | None = None) -> dict | None:
     """One TMDB list/detail entry -> the small card we store. None when it has no id, title or poster (not showable)."""
-    if kind not in KINDS or not isinstance(raw, dict):
+    if kind not in KINDS or not isinstance(raw, dict) or raw.get("adult"):
         return None
     tid = _int(raw.get("id"))
     title = _text(raw.get("title") if kind == "movie" else raw.get("name"), 200)
@@ -113,6 +113,23 @@ def featured_card(item: dict) -> dict:
     return {**card(item), "backdrop": item.get("backdrop", ""), "overview": item.get("overview", "")}
 
 
+def cast_credits(credits) -> list[dict]:
+    rows = credits.get("cast") if isinstance(credits, dict) else []
+    out, seen = [], set()
+    for person in rows if isinstance(rows, list) else []:
+        if not isinstance(person, dict):
+            continue
+        pid, name = _int(person.get("id")), _text(person.get("name"), 160)
+        if pid <= 0 or not name or pid in seen:
+            continue
+        seen.add(pid)
+        out.append({"id": pid, "name": name, "character": _text(person.get("character"), 160),
+                    "profile": img_path(person.get("profile_path"))})
+        if len(out) >= 15:
+            break
+    return out
+
+
 def detail(kind: str, raw: dict) -> dict | None:
     """TMDB detail (with external_ids appended for series) -> the detail page payload."""
     base = slim(kind, raw)
@@ -132,7 +149,7 @@ def detail(kind: str, raw: dict) -> dict | None:
     out = {
         **{k: base[k] for k in ("id", "kind", "title", "year", "poster", "backdrop", "rating", "rating_src")},
         "overview": _text(raw.get("overview"), 2000), "tagline": _text(raw.get("tagline"), 200),
-        "genres": genres, "runtime": runtime, "date": date_, "status": _text(raw.get("status"), 40),
+        "genres": genres, "cast": cast_credits(raw.get("credits")), "runtime": runtime, "date": date_, "status": _text(raw.get("status"), 40),
         "imdb_id": imdb, "tmdb_rating": round(_num(raw.get("vote_average")), 1), "tmdb_votes": _int(raw.get("vote_count")),
     }
     if kind == "tv":
@@ -235,6 +252,18 @@ def norm_settings(raw) -> dict:
         "featured_enabled": flag("featured_enabled"), "featured": feats[:MAX_FEATURED],
         "order": {k: _ids(order.get(k)) for k in KINDS}, "excluded": {k: _ids(excl.get(k)) for k in KINDS},
     }
+
+
+def json_catalog_settings(raw) -> dict:
+    """The deployed movie catalog accepts only successful admin JSON imports."""
+    s = norm_settings(raw)
+    s["json_movie_ids"] = _ids(raw.get("json_movie_ids") if isinstance(raw, dict) else None)
+    permitted = set(s["json_movie_ids"])
+    s["india_auto_movies"] = False
+    s["order"]["movie"] = [i for i in s["order"]["movie"] if i in permitted]
+    s["excluded"]["movie"] = [i for i in s["excluded"]["movie"] if i in permitted]
+    s["featured"] = [f for f in s["featured"] if f["kind"] != "movie" or f["id"] in s["order"]["movie"]]
+    return s
 
 
 def interleave(a: list[dict], b: list[dict]) -> list[dict]:

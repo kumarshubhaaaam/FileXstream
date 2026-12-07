@@ -24,7 +24,7 @@ def _http(e: cc.CatalogError) -> HTTPException:
 
 @router.get("", dependencies=auth)
 async def overview():
-    s = cc.norm_settings((await get_settings(fresh=True)).get("discover"))
+    s = cc.json_catalog_settings((await get_settings(fresh=True)).get("discover"))
     out = {"img_base": settings.tmdb_image_base, "configured": catalog.configured(), "imdb_ratings": catalog.imdb_ratings_enabled(), "settings": s,
            "movie": None, "tv": None, "featured": []}
     if catalog.configured():
@@ -54,6 +54,8 @@ class SettingsIn(BaseModel):
 @router.put("/settings", dependencies=auth)
 async def update(b: SettingsIn):
     patch = b.model_dump(exclude_none=True)
+    if patch.get("india_auto_movies"):
+        raise HTTPException(400, "Movies are selected only by JSON import.")
     await catalog.save_discover(lambda cur: cur.update(patch))
     return {"ok": True}
 
@@ -64,9 +66,9 @@ class RefreshIn(BaseModel):
 
 @router.post("/refresh", dependencies=[*auth, rate_limit("catalog-refresh", 6)])
 async def refresh(b: RefreshIn):
-    s = cc.norm_settings((await get_settings(fresh=True)).get("discover"))
+    s = cc.json_catalog_settings((await get_settings(fresh=True)).get("discover"))
     if b.kind not in ("movie", "all") or not s["india_auto_movies"]:
-        raise HTTPException(400, "Enable India auto movies to refresh. Series remain manual.")
+        raise HTTPException(400, "Automatic popularity refresh is disabled. Import movie sources using JSON.")
     try:
         return await catalog.refresh("movie")
     except cc.CatalogError as e:
@@ -89,6 +91,8 @@ class TitleIn(BaseModel):
 async def add(kind: str, b: TitleIn):
     """Add a title (any TMDB title) to the top of the list. Verified against TMDB first."""
     kind = _kind(kind)
+    if kind == "movie":
+        raise HTTPException(400, "Add movies using Movie Sources JSON Import.")
     try:
         await catalog.detail(kind, b.id)
     except cc.CatalogError as e:
@@ -123,6 +127,8 @@ async def remove(kind: str, tid: int):
 async def restore(kind: str, tid: int):
     kind = _kind(kind)
     def edit(cur: dict):
+        if kind == "movie" and tid not in cur["json_movie_ids"]:
+            raise HTTPException(400, "Import this movie through JSON first.")
         if tid not in cur["excluded"][kind]:
             return
         cur["excluded"][kind] = [i for i in cur["excluded"][kind] if i != tid]
@@ -158,6 +164,7 @@ async def clear(b: RefreshIn):
     def edit(cur: dict):
         if "movie" in kinds:
             cur["india_auto_movies"] = False
+            cur["json_movie_ids"] = []
         for kind in kinds:
             cur["order"][kind] = []
             cur["excluded"][kind] = []
@@ -247,7 +254,7 @@ def _unique_json_object(pairs):
 
 @router.post('/movie-sources/import', dependencies=[*auth, rate_limit('catalog-bulk-source', 6)])
 async def import_movie_sources(b: BulkMovieSourcesIn):
-    """Import explicit licensed movie sources; no URL guessing or catalog additions."""
+    """Validate explicit licensed sources and select the matching movies for the catalog."""
     import json
     import re
     if not b.rights_confirmed:
@@ -281,11 +288,33 @@ async def import_movie_sources(b: BulkMovieSourcesIn):
         validated.append((tid, mode, url))
     if errors:
         raise HTTPException(422, ' '.join(errors[:10]))
-    saved, skipped = [], []
+    # Validate movie metadata before writes; unavailable IDs never enter the catalog.
+    for tid, _, _ in validated:
+        try:
+            await catalog.detail("movie", tid)
+        except cc.CatalogError:
+            raise HTTPException(422, f"{tid}: movie metadata is unavailable. Check the TMDB movie ID and retry.")
+    current = cc.json_catalog_settings((await get_settings(fresh=True)).get("discover"))
+    if len(set(current["json_movie_ids"]) | {tid for tid, _, _ in validated}) > cc.MAX_CURATED:
+        raise HTTPException(422, f"Catalog limit {cc.MAX_CURATED} reached. Clear the movie section before a fresh import.")
+    saved, skipped, selected = [], [], []
     for tid, mode, url in validated:
         doc = await sources.get('movie', tid)
-        if not b.overwrite and 'movie' in (doc or {}).get('links', {}):
-            skipped.append(tid); continue
+        existing = (doc or {}).get('links', {})
+        if not b.overwrite and 'movie' in existing:
+            skipped.append(tid)
+            # Re-importing the exact same source selects old imports without requiring overwrite.
+            if existing['movie'] == {"mode": mode, "url": url}:
+                selected.append(tid)
+            continue
         await sources.save('movie', tid, 'movie', mode, url)
         saved.append(tid)
-    return {'saved': saved, 'skipped': skipped}
+        selected.append(tid)
+    if selected:
+        def edit(cur):
+            cur["json_movie_ids"] = list(dict.fromkeys(cur["json_movie_ids"] + selected))
+            cur["order"]["movie"] = list(dict.fromkeys(cur["order"]["movie"] + selected))
+            cur["excluded"]["movie"] = [i for i in cur["excluded"]["movie"] if i not in selected]
+            cur["movies_enabled"] = True
+        await catalog.save_discover(edit)
+    return {'saved': saved, 'skipped': skipped, 'selected': selected}

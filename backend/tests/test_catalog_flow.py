@@ -39,7 +39,8 @@ def _popular(kind, page):
 
 def _detail(kind, tid):
     d = {"id": tid, ("title" if kind == "movie" else "name"): f"{kind} {tid}", "poster_path": f"/p{tid:06d}.jpg", "backdrop_path": f"/b{tid:06d}.jpg",
-         "overview": "About it.", "vote_average": 7.5, "vote_count": 100, "genres": [{"name": "Drama"}]}
+         "overview": "About it.", "vote_average": 7.5, "vote_count": 100, "genres": [{"name": "Drama"}],
+         "credits": {"cast": [{"id": 71, "name": "Test Actor", "character": "Lead", "profile_path": "/abc123.jpg"}, {"id": 72, "name": "Second Actor", "character": "Friend"}]}}
     if kind == "movie":
         d.update(release_date="2020-05-01", runtime=100, imdb_id=f"tt{tid:07d}")
     else:
@@ -180,29 +181,47 @@ class Flow(unittest.TestCase):
     def tearDown(self):
         self._sleep.stop(); cfg(tmdb_api_key="", tmdb_access_token="", omdb_api_key="")
 
-    def test_india_auto_movie_mode(self):
-        run(catalog.refresh("movie", enrich=False))  # old global cache must not leak
-        run(catalog.save_discover(lambda s: s.update(india_auto_movies=True, movies_count=10)))
+    def test_legacy_auto_catalog_is_hidden_and_import_is_only_source_of_selection(self):
+        run(catalog.refresh("movie", enrich=False))
+        # Simulate old production settings with an automatic list and a manual featured pick.
+        run(_store.update_settings({"discover": {"movies_enabled": True, "india_auto_movies": True,
+             "order": {"movie": [777], "tv": []}, "featured": [{"kind": "movie", "id": 777}]}}))
+        catalog.invalidate()
         self.assertEqual(run(catalog.home())["movies"]["total"], 0)
-        self.assertTrue(run(catalog._due("movie", cc.norm_settings({"movies_enabled": True,"india_auto_movies": True}))))
-        run(admin_catalog.refresh(admin_catalog.RefreshIn(kind="movie")))
-        h = run(catalog.home())
-        ids = [i["id"] for i in h["movies"]["items"]]
-        self.assertEqual(len(ids), 10)
-        self.assertNotIn(1100, ids)
-        self.assertEqual(h["series"]["total"], 0)
-        self.assertEqual(h["movies"]["items"][0]["rating_src"], "tmdb")
-        self.assertTrue(any("watch_region=IN" in u for u in CALLS))
-        d = run(discover.title("movie", ids[0], types.SimpleNamespace(headers={}), {"tg_id":42}))
-        self.assertFalse(d["play"]["available"])
-        run(admin_catalog.add("movie", admin_catalog.TitleIn(id=777)))
-        self.assertEqual(run(catalog.home())["movies"]["items"][0]["id"], 777)
-        run(admin_catalog.remove("movie", ids[0]))
-        run(admin_catalog.refresh(admin_catalog.RefreshIn(kind="movie")))
-        self.assertNotIn(ids[0], [i["id"] for i in run(catalog.home())["movies"]["items"]])
-        run(admin_catalog.clear(admin_catalog.RefreshIn(kind="movie")))
+        self.assertEqual(run(catalog.home())["featured"], [])
+        with self.assertRaises(HTTPException): run(admin_catalog.refresh(admin_catalog.RefreshIn(kind="movie")))
+        with self.assertRaises(HTTPException): run(admin_catalog.update(admin_catalog.SettingsIn(india_auto_movies=True)))
+        with self.assertRaises(HTTPException): run(admin_catalog.add("movie", admin_catalog.TitleIn(id=777)))
+        with self.assertRaises(HTTPException): run(admin_catalog.restore("movie", 777))
+        self.import_movies(1101, 1102)
+        self.assertEqual([i["id"] for i in run(catalog.home())["movies"]["items"]], [1101, 1102])
+        self.assertEqual([i["id"] for i in run(catalog.browse("movie", 1, 24))["items"]], [1101, 1102])
+        run(admin_catalog.remove("movie", 1101))
+        self.assertEqual([i["id"] for i in run(catalog.home())["movies"]["items"]], [1102])
+        self.import_movies(1101)
+        self.assertEqual([i["id"] for i in run(catalog.home())["movies"]["items"]], [1102, 1101])
+        self.assertFalse(cc.json_catalog_settings(run(_store.get_settings()).get("discover"))["india_auto_movies"])
+
+    def import_movies(self, *ids):
+        raw = json.dumps({str(i): {"mode": "stream", "url": f"https://media.example.com/{i}.mp4"} for i in ids})
+        return run(admin_catalog.import_movie_sources(admin_catalog.BulkMovieSourcesIn(json_text=raw, rights_confirmed=True)))
+
+    def test_import_missing_metadata_does_not_select_or_save(self):
+        MODE["missing"] = {424242}
+        with self.assertRaises(HTTPException): self.import_movies(1101, 424242)
         self.assertEqual(run(catalog.home())["movies"]["total"], 0)
-        self.assertFalse(cc.norm_settings(run(_store.get_settings()).get("discover"))["india_auto_movies"])
+        self.assertIsNone(run(discover.sources.get("movie", 1101)))
+
+    def test_cast_and_old_cache_upgrade(self):
+        d = run(catalog.detail("movie", 77))
+        self.assertEqual(d["cast"], [{"id": 71, "name": "Test Actor", "character": "Lead", "profile": "/abc123.jpg"},
+                                     {"id": 72, "name": "Second Actor", "character": "Friend", "profile": ""}])
+        self.assertTrue(any("append_to_response=credits" in u for u in CALLS))
+        n = len(CALLS)
+        run(catalog.detail("movie", 77)); self.assertEqual(len(CALLS), n)
+        _db.catalog_titles.docs["movie:77"]["detail"].pop("cast")
+        self.assertEqual(run(catalog.detail("movie", 77))["cast"], d["cast"])
+        self.assertEqual(len(CALLS), n+1)
 
     def test_movies_off_by_default_series_on(self):
         _db.c.clear(); catalog.invalidate(); _store._cache = None
@@ -237,7 +256,8 @@ class Flow(unittest.TestCase):
         self.assertNotIn("k-secret", cm.exception.message)
 
     def test_count_and_pagination(self):
-        run(catalog.save_discover(lambda s: (s.update(movies_count=1), s["order"].update(movie=list(range(1,31))))))
+        self.import_movies(*range(1,31))
+        run(catalog.save_discover(lambda s: s.update(movies_count=1)))
         b = run(catalog.browse("movie", 2, 24))
         self.assertEqual((b["total"], b["pages"], len(b["items"])), (30, 2, 6))
 
@@ -249,8 +269,7 @@ class Flow(unittest.TestCase):
 
     def test_admin_add_remove_reorder_featured(self):
         run(catalog.refresh("movie", enrich=False))
-        for tid in (777, 778, 779):
-            run(admin_catalog.add("movie", admin_catalog.TitleIn(id=tid)))
+        self.import_movies(779, 778, 777)
         ids = lambda: [i["id"] for i in run(catalog.home())["movies"]["items"]]
         self.assertEqual(ids(), [779, 778, 777])
         run(admin_catalog.reorder("movie", admin_catalog.OrderIn(ids=[777, 779, 778])))
@@ -268,9 +287,8 @@ class Flow(unittest.TestCase):
         self.assertEqual(run(catalog.browse("movie", 1, 24))["total"], 0)
 
     def test_clear_all_preserves_sources_and_stays_empty(self):
-        for k in ("movie", "tv"):
-            run(admin_catalog.add(k, admin_catalog.TitleIn(id=77)))
-        run(discover.sources.save("movie",77,"movie","stream","https://media.example.com/owned.mp4"))
+        self.import_movies(77)
+        run(admin_catalog.add("tv", admin_catalog.TitleIn(id=77)))
         run(admin_catalog.clear(admin_catalog.RefreshIn(kind="movie")))
         h = run(catalog.home())
         self.assertEqual((h["movies"]["total"], h["series"]["total"]), (0, 1))
@@ -279,7 +297,8 @@ class Flow(unittest.TestCase):
         self.assertEqual((h["movies"]["total"], h["series"]["total"], h["error"]), (0, 0, ""))
         self.assertTrue(run(discover.sources.get("movie",77))["links"])
         with self.assertRaises(HTTPException): run(admin_catalog.refresh(admin_catalog.RefreshIn()))
-        run(admin_catalog.add("movie", admin_catalog.TitleIn(id=77)))
+        self.import_movies(77)
+        self.assertEqual(run(catalog.home())["movies"]["total"], 1)
         self.assertTrue(run(discover.sources.get("movie",77))["links"])
 
     def test_unknown_curated_title_is_skipped_not_fatal(self):
@@ -317,7 +336,7 @@ class Flow(unittest.TestCase):
         cfg(omdb_api_key="omdb-k"); MODE["omdb"] = {"tt0001100": {"Response": "True", "imdbRating": "9.1", "imdbVotes": "5"}}
         changed = run(catalog.enrich("movie"))
         self.assertEqual(changed, 1)
-        run(catalog.save_discover(lambda s: s["order"].update(movie=[1100,1101])))
+        self.import_movies(1100, 1101)
         cards = run(catalog.home())["movies"]["items"]
         top = next(c for c in cards if c["id"] == 1100)
         self.assertEqual((top["rating"], top["rating_src"]), (9.1, "imdb"))
@@ -431,7 +450,7 @@ class DiscoverApi(unittest.TestCase):
         run(discover.sources.save("movie", 1102, "movie", "stream", existing))
         raw = json.dumps({"1101": {"mode": "stream", "url": url}, "1102": {"mode": "stream", "url": url}})
         b = admin_catalog.BulkMovieSourcesIn(json_text=raw, rights_confirmed=True)
-        self.assertEqual(run(admin_catalog.import_movie_sources(b)), {"saved": [1101], "skipped": [1102]})
+        self.assertEqual(run(admin_catalog.import_movie_sources(b)), {"saved": [1101], "skipped": [1102], "selected": [1101]})
         self.assertEqual(self.title("movie", 1101)["play"]["url"], url)
         self.assertEqual(self.title("movie", 1102)["play"]["url"], existing)
         b.overwrite = True

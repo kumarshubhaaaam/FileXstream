@@ -1,4 +1,4 @@
-import { Bookmark, Check, ChevronDown, ChevronLeft, Clapperboard, Play } from "lucide-react";
+import { Bookmark, Check, ChevronDown, ChevronLeft, Clapperboard, Play, UserRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorBox, LazyImg, Rating, Sorry } from "../components/media";
 import { Sheet } from "../components/ui";
@@ -149,6 +149,19 @@ export default function Title({ kind, id, tick, nowUrl, saved, onToggleSave, onP
                 {d.overview.length > 220 && <button className="link-btn" style={{ marginTop: 6 }} onClick={() => setMore(!more)}>{more ? "Less" : "More"}</button>}
               </>
             )}
+
+            {!!d.cast?.length && <section className="ti-cast" aria-label="Cast">
+              <h2 className="h-section">Cast</h2>
+              <div className="rail ti-cast-rail" role="list">
+                {d.cast.map(person => <div className="ti-cast-card" role="listitem" key={person.id}>
+                  <div className="ti-cast-photo"><UserRound size={30} strokeWidth={1.3} aria-hidden="true" />
+                    <LazyImg src={img(base, person.profile, "w185")} />
+                  </div>
+                  <div className="ti-cast-name">{person.name}</div>
+                  {person.character && <div className="ti-cast-role">{person.character}</div>}
+                </div>)}
+              </div>
+            </section>}
 
             {kind === "tv" && d.seasons && d.seasons.length > 0 && (
               <>

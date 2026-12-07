@@ -135,10 +135,10 @@ async def detail(kind: str, tid: int) -> dict:
         raise cc.CatalogError("Not found", "not_found")
     db = get_db()
     doc = await _title_doc(kind, tid)
-    if _fresh(doc, "detail_at", DETAIL_TTL[kind]) and doc.get("detail"):
+    if _fresh(doc, "detail_at", DETAIL_TTL[kind]) and doc.get("detail") and "cast" in doc["detail"]:
         d = dict(doc["detail"])
     else:
-        raw = await tmdb(f"/{kind}/{tid}", append_to_response="external_ids" if kind == "tv" else None)
+        raw = await tmdb(f"/{kind}/{tid}", append_to_response="external_ids,credits" if kind == "tv" else "credits")
         d = cc.detail(kind, raw)
         if not d:
             raise cc.CatalogError("Not found", "not_found")
@@ -246,7 +246,7 @@ async def refresh(kind: str, enrich: bool = True) -> dict:
     """Re-read the popular list of one kind from TMDB and store it. Keeps the old list if TMDB fails."""
     async with _refresh_lock:
         db = get_db()
-        s = cc.norm_settings((await get_settings()).get("discover"))
+        s = cc.json_catalog_settings((await get_settings()).get("discover"))
         india_movies = kind == "movie" and s["india_auto_movies"]
         try:
             items = await _fetch_india_movies() if india_movies else await _fetch_popular(kind, s["series_india"])
@@ -280,7 +280,7 @@ async def enrich(kind: str) -> int:
     """Attach real IMDb ratings to the titles users actually see (top `count`), at most once per title per week.
     Uses the cached title doc first, so a daily refresh costs OMDb requests only for new entrants."""
     db = get_db()
-    s = cc.norm_settings((await get_settings()).get("discover"))
+    s = cc.json_catalog_settings((await get_settings()).get("discover"))
     doc = await db.catalog.find_one({"_id": kind})
     items = list((doc or {}).get("items") or [])[:cc.kind_count(s, kind)]
     sem, changed = asyncio.Semaphore(6), 0
@@ -357,7 +357,7 @@ async def _ensure_loaded(kind: str) -> None:
 
 async def home() -> dict:
     """Everything the homepage needs in one cached payload."""
-    s = cc.norm_settings((await get_settings()).get("discover"))
+    s = cc.json_catalog_settings((await get_settings()).get("discover"))
     hit = _home_cache.get("home")
     if hit and time.monotonic() - hit[0] < _HOME_TTL:
         return hit[1]
@@ -380,7 +380,7 @@ async def home() -> dict:
 
 
 async def browse(kind: str, page: int, limit: int) -> dict:
-    s = cc.norm_settings((await get_settings()).get("discover"))
+    s = cc.json_catalog_settings((await get_settings()).get("discover"))
     if kind not in cc.KINDS or not cc.kind_enabled(s, kind) or not configured():
         raise cc.CatalogError("Not found", "not_found")
     items, _ = await _effective(kind, s)
@@ -405,7 +405,7 @@ async def search(kind: str, q: str) -> list[dict]:
 
 async def admin_view(kind: str) -> dict:
     """The list as the admin edits it: effective order, plus removed titles so they can be restored."""
-    s = cc.norm_settings((await get_settings(fresh=True)).get("discover"))
+    s = cc.json_catalog_settings((await get_settings(fresh=True)).get("discover"))
     items, updated = await _effective(kind, s)
     doc = await get_db().catalog.find_one({"_id": kind}) or {}
     removed = []
@@ -420,9 +420,9 @@ async def admin_view(kind: str) -> dict:
 
 async def save_discover(mutator) -> dict:
     """Read-modify-write of settings.discover. `mutator(dict)` edits a normalised copy; the result is re-normalised."""
-    cur = cc.norm_settings((await get_settings(fresh=True)).get("discover"))
+    cur = cc.json_catalog_settings((await get_settings(fresh=True)).get("discover"))
     mutator(cur)
-    new = cc.norm_settings(cur)
+    new = cc.json_catalog_settings(cur)
     new["featured"] = [f for f in new["featured"] if f["id"] in new["order"][f["kind"]] and f["id"] not in new["excluded"][f["kind"]]]
     await update_settings({"discover": new})
     invalidate()
@@ -449,7 +449,7 @@ async def scheduler(poll: float = 600.0) -> None:
     while True:
         try:
             if configured():
-                s = cc.norm_settings((await get_settings(fresh=True)).get("discover"))
+                s = cc.json_catalog_settings((await get_settings(fresh=True)).get("discover"))
                 if s["india_auto_movies"] and await _due("movie", s):
                     try:
                         await refresh("movie")

@@ -93,3 +93,12 @@
 .sorry-s { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2); }
 .sorry-s b { color: var(--text); font-weight: 600; }
 .sheet .sorry { margin-top: 6px; background: var(--surface-2); border-color: transparent; }
+
+/* Cast: quiet theme-matched portrait rail; all names remain readable without photos. */
+.ti-cast { margin-top: 26px; }
+.ti-cast .h-section { margin-bottom: 12px; }
+.ti-cast-rail { gap: 14px; padding-bottom: 4px; }
+.ti-cast-card { flex: 0 0 92px; min-width: 0; scroll-snap-align: start; }
+.ti-cast-photo { position: relative; width: 88px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; display: grid; place-items: center; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2); }
+.ti-cast-name { margin-top: 8px; font-weight: 600; color: var(--text); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.ti-cast-role { margin-top: 3px; color: var(--text-2); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }

@@ -154,6 +154,7 @@ export interface TitleDetail {
   date: string;
   runtime: number;
   genres: string[];
+  cast?: { id: number; name: string; character: string; profile: string }[];
   status: string;
   poster: string;
   backdrop: string;
