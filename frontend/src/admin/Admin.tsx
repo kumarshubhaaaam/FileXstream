@@ -139,7 +139,7 @@ function CatalogView() {
           <button className="btn danger sm" disabled={!!busy || !c.configured} onClick={() => { if (window.confirm(`Clear all ${label.toLowerCase()}? Saved playback sources will be retained.`)) run("clear", () => adminApi.call("POST", "/catalog/clear", { kind }), "Section cleared"); }}>Clear all</button></div>
         {kind === "tv" && <div className="pad form">
           <form className="toolbar" style={{ margin: 0 }} onSubmit={(e) => { e.preventDefault(); search(kind); }}>
-            <input className="in" placeholder={`Search ${kind === "movie" ? "movie" : "series"} by title or IMDb ID (tt...)`} value={q[kind]} onChange={(e) => setQ({ ...q, [kind]: e.target.value })} />
+            <input className="in" placeholder="Search series by title or IMDb ID (tt...)" value={q[kind]} onChange={(e) => setQ({ ...q, [kind]: e.target.value })} />
             <button className="btn sm">Search</button>
           </form>
           {found[kind].map((x) => (

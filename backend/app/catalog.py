@@ -172,7 +172,22 @@ async def title_slim(kind: str, tid: int) -> dict | None:
     """Stored card of a title (used for admin-added titles); fetches it once if unknown. None if it cannot be shown."""
     doc = await _title_doc(kind, tid)
     if doc and doc.get("slim"):
-        return doc["slim"]
+        slim = dict(doc["slim"])
+        old_detail = doc.get("detail") or {}
+        if imdb_ratings_enabled() and doc.get("imdb_rating") is not None:
+            slim = cc.with_rating(slim, doc["imdb_rating"])
+        if kind != "movie":
+            return slim
+        if "date" not in slim and "date" in old_detail:
+            slim.update(date=old_detail.get("date", ""), status=old_detail.get("status", ""))
+        if "date" in slim and (not cc.movie_upcoming(slim) or _fresh(doc, "detail_at", DETAIL_TTL[kind])):
+            return slim
+        # Refresh missing release metadata or stale upcoming titles; keep cached data if TMDB is unavailable.
+        try:
+            d = await detail(kind, tid)
+            return {**slim, "date": d.get("date", ""), "status": d.get("status", ""), "rating": d.get("rating"), "rating_src": d.get("rating_src", "")}
+        except cc.CatalogError:
+            return slim
     try:
         await detail(kind, tid)
     except cc.CatalogError:
@@ -329,7 +344,7 @@ async def _effective(kind: str, s: dict) -> tuple[list[dict], float]:
     by = {i["id"]: i for i in auto}
     pinned = []
     for tid in s["order"][kind]:
-        it = by.get(tid) or await title_slim(kind, tid)
+        it = (await title_slim(kind, tid)) if kind == "movie" else (by.get(tid) or await title_slim(kind, tid))
         if it:
             pinned.append(it)
     return cc.merge_list(kind, auto, pinned, s), float((doc or {}).get("updated_at") or 0)
@@ -361,19 +376,24 @@ async def home() -> dict:
     hit = _home_cache.get("home")
     if hit and time.monotonic() - hit[0] < _HOME_TTL:
         return hit[1]
-    out: dict = {"configured": configured(), "imdb": imdb_ratings_enabled(), "movies": None, "series": None, "featured": [], "error": ""}
+    out: dict = {"configured": configured(), "imdb": imdb_ratings_enabled(), "movies": None, "series": None, "upcoming": None, "featured": [], "error": ""}
     if configured():
         for kind, key in (("movie", "movies"), ("tv", "series")):
             if not cc.kind_enabled(s, kind):
                 continue
             items, updated = await _effective(kind, s)
+            if kind == "movie":
+                upcoming = [i for i in items if cc.movie_upcoming(i)]
+                upcoming.sort(key=lambda i: i.get("date") or "9999-12-31")
+                items = [i for i in items if not cc.movie_upcoming(i)]
+                out["upcoming"] = {"items": [cc.card(i) for i in upcoming], "total": len(upcoming), "updated_at": updated}
             out[key] = {"items": [cc.card(i) for i in items], "total": len(items), "updated_at": updated}
         if s["featured_enabled"]:
             for f in s["featured"]:
                 if not cc.kind_enabled(s, f["kind"]) or f["id"] not in s["order"][f["kind"]] or f["id"] in s["excluded"][f["kind"]]:
                     continue
                 it = await title_slim(f["kind"], f["id"])
-                if it:
+                if it and not cc.movie_upcoming(it):
                     out["featured"].append(cc.featured_card(it))
     _home_cache["home"] = (time.monotonic(), out)
     return out
@@ -381,9 +401,16 @@ async def home() -> dict:
 
 async def browse(kind: str, page: int, limit: int) -> dict:
     s = cc.json_catalog_settings((await get_settings()).get("discover"))
+    upcoming = kind == "upcoming"
+    if upcoming:
+        kind = "movie"
     if kind not in cc.KINDS or not cc.kind_enabled(s, kind) or not configured():
         raise cc.CatalogError("Not found", "not_found")
     items, _ = await _effective(kind, s)
+    if kind == "movie":
+        items = [i for i in items if cc.movie_upcoming(i) == upcoming]
+        if upcoming:
+            items.sort(key=lambda i: i.get("date") or "9999-12-31")
     res = cc.paginate([cc.card(i) for i in items], page, limit)
     return res
 

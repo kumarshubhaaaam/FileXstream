@@ -5,7 +5,7 @@ import { ErrorBox, LazyImg, PosterCard, PosterSkeletons, Rating } from "../compo
 import { SkeletonRail, VideoCard } from "../components/ui";
 import { fmtWait, img, isUrl, kindLabel } from "../lib/format";
 import { tg } from "../lib/tg";
-import type { AdStatus, AppConfig, FeaturedCard, HomeCatalog, MediaCard, MediaKind, Me, VideoItem } from "../lib/types";
+import type { AdStatus, AppConfig, FeaturedCard, HomeCatalog, MediaCard, CatalogSection, Me, VideoItem } from "../lib/types";
 import "./discover.css";
 
 interface Props {
@@ -24,7 +24,7 @@ interface Props {
   onStream: (url: string) => void;
   onOpen: (v: VideoItem) => void;
   onOpenTitle: (c: Pick<MediaCard, "kind" | "id">) => void;
-  onSeeAll: (kind: MediaKind) => void;
+  onSeeAll: (kind: CatalogSection) => void;
   goto: (tab: "history" | "saved" | "profile") => void;
   toast: (m: string) => void;
 }
@@ -51,7 +51,7 @@ function continueList(history: VideoItem[] | null): VideoItem[] {
 }
 
 function Rail({ title, kind, items, base, total, onOpenTitle, onSeeAll }: {
-  title: string; kind: MediaKind; items: MediaCard[]; base: string; total: number;
+  title: string; kind: CatalogSection; items: MediaCard[]; base: string; total: number;
   onOpenTitle: Props["onOpenTitle"]; onSeeAll: Props["onSeeAll"];
 }) {
   return (
@@ -100,9 +100,9 @@ export default function Home({ me, config, credits, unlocking, adStatus, onUnloc
     onStream(u);
   };
 
-  const movies = catalog?.movies, series = catalog?.series;
+  const movies = catalog?.movies, series = catalog?.series, upcoming = catalog?.upcoming;
   const loading = (wantMovies || wantSeries) && catalog === null && !failed;
-  const nothing = !loading && !(movies?.items.length) && !(series?.items.length);
+  const nothing = !loading && !(movies?.items.length) && !(series?.items.length) && !(upcoming?.items.length);
 
   return (
     <div className="screen home">
@@ -159,6 +159,7 @@ export default function Home({ me, config, credits, unlocking, adStatus, onUnloc
         </>
       )}
       {movies && movies.items.length > 0 && <Rail title="Popular Movies" kind="movie" items={movies.items} total={movies.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
+      {upcoming && upcoming.items.length > 0 && <Rail title="Upcoming Movies" kind="upcoming" items={upcoming.items} total={upcoming.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
       {series && series.items.length > 0 && <Rail title="Popular Series" kind="tv" items={series.items} total={series.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
       {nothing && failed && (wantMovies || wantSeries) && <section className="section"><ErrorBox text={catalogError || catalog?.error || "Movies and series couldn't be loaded."} onRetry={onRetryCatalog} /></section>}
     </div>

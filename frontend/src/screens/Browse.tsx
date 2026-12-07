@@ -2,11 +2,11 @@ import { ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorBox, PosterCard, PosterSkeletons } from "../components/media";
 import { api, ApiError } from "../lib/api";
-import type { MediaCard, MediaKind } from "../lib/types";
+import type { MediaCard, CatalogSection } from "../lib/types";
 import "./discover.css";
 
 /** "See all": the complete list of one section, loaded 24 at a time while the user scrolls. */
-export default function Browse({ kind, base, onOpen, onClose }: { kind: MediaKind; base: string; onOpen: (c: MediaCard) => void; onClose: () => void }) {
+export default function Browse({ kind, base, onOpen, onClose }: { kind: CatalogSection; base: string; onOpen: (c: MediaCard) => void; onClose: () => void }) {
   const [items, setItems] = useState<MediaCard[]>([]);
   const [page, setPage] = useState(0);       // last page loaded
   const [pages, setPages] = useState(1);
@@ -39,7 +39,7 @@ export default function Browse({ kind, base, onOpen, onClose }: { kind: MediaKin
     return () => io.disconnect();
   }, [more, page, load, items.length]);
 
-  const name = kind === "movie" ? "Popular Movies" : "Popular Series";
+  const name = kind === "upcoming" ? "Upcoming Movies" : kind === "movie" ? "Popular Movies" : "Popular Series";
   return (
     <div className="layer browse" role="dialog" aria-label={name}>
       <div className="layer-in">

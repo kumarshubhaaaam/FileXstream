@@ -109,12 +109,15 @@ export interface AppConfig {
 
 // ---- Popular Movies & Series (metadata from TMDB; playback only through the authorized streaming source)
 export type MediaKind = "movie" | "tv";
+export type CatalogSection = MediaKind | "upcoming";
 
 export interface MediaCard {
   id: number;
   kind: MediaKind;
   title: string;
   year: number;
+  date?: string;
+  upcoming?: boolean;
   poster: string;                       // TMDB image path, sized with img()
   rating: number | null;
   rating_src: "" | "imdb" | "tmdb";     // the score is only labelled IMDb when it really is the IMDb rating
@@ -122,7 +125,7 @@ export interface MediaCard {
 
 export interface FeaturedCard extends MediaCard { backdrop: string; overview: string }
 export interface CatalogRail { items: MediaCard[]; total: number; updated_at: number }
-export interface HomeCatalog { configured: boolean; imdb: boolean; movies: CatalogRail | null; series: CatalogRail | null; featured: FeaturedCard[]; error: string }
+export interface HomeCatalog { configured: boolean; imdb: boolean; movies: CatalogRail | null; upcoming?: CatalogRail | null; series: CatalogRail | null; featured: FeaturedCard[]; error: string }
 export interface CatalogPage { items: MediaCard[]; page: number; pages: number; total: number }
 
 export interface SeasonInfo { number: number; name: string; episodes: number; year: number; poster: string }
@@ -152,6 +155,7 @@ export interface TitleDetail {
   overview: string;
   year: number;
   date: string;
+  upcoming?: boolean;
   runtime: number;
   genres: string[];
   cast?: { id: number; name: string; character: string; profile: string }[];

@@ -34,3 +34,11 @@ Popular Movies and movie entries in Featured are now limited to movies selected 
 Existing databases do not record whether old sources were saved through JSON or through an individual editor. Therefore this version starts with an empty movie selection registry, while preserving all source records and user data. Re-import your authorized JSON once to select those movies. Identical previously stored sources are re-selected without checking overwrite; changed or disabled sources require explicit overwrite. New valid imports append to the current selection; use Clear all within Popular Movies to start over (the underlying source records are retained). Removal never fills a slot with another movie. Imports validate all URLs and movie metadata before source writes. Movie metadata and cast credits come from TMDB, with up to 15 cast members, character names and available profile images. Old cached title details are refreshed once when opened to include credits.
 
 No new environment variables. Continue using the existing TMDB key and approved player settings. Playback URL validation and rights confirmation remain unchanged. No new video processing, provider scraping or URL generation.
+
+## Upcoming movies and iOS playback
+
+- Only successful JSON imports appear in movie catalog sections. Movies with a future TMDB primary release date or an explicitly pre-release production status are listed under Upcoming Movies, including a separate See all list. They cannot be played from the title page until the release metadata allows it. Dates are TMDB metadata, not a guarantee of Indian OTT availability.
+- The blanket iOS playback block has been removed. Playback still depends on WebView and media-codec compatibility; no transcoding or provider security changes were added.
+- External player headings are simplified. Source details remain accessible below the player, and any embedded site's own UI is unchanged.
+- The series-only search placeholder TS2367 build error is corrected.
+- Existing catalog database and environment settings need no migration or new variable.

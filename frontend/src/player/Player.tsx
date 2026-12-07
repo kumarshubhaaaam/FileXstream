@@ -393,7 +393,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
   const below = (
     <div className="p-below">
       <div className="h clamp2">{title}</div>
-      <div className="meta" style={{ marginTop: 4 }}>{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{dur ? ` · ${fmtTime(dur)}` : ""}</div>
+      {pb.provider === "external_embed" ? <details className="meta" style={{ marginTop: 4 }}><summary>Source details</summary><div style={{ marginTop: 6 }}>{hostOf(pb.source_url)}</div></details> : <div className="meta" style={{ marginTop: 4 }}>{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{dur ? ` · ${fmtTime(dur)}` : ""}</div>}
       {isEmbed && episodeNav && (onPrev || onNext) && (
         <div className="p-actions">
           <button className="btn ghost sm" disabled={!onPrev} onClick={() => { tg.haptic("light"); onPrev?.(); }}><SkipBack size={16} strokeWidth={1.75} fill="currentColor" />Previous</button>
@@ -412,7 +412,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
       <div className={`player embed${fs ? " fs" : ""}`} ref={root}>
         <div className="p-top embed-top" style={{ background: "#000" }}>
           <button className="p-btn" onClick={onClose} aria-label="Close"><ChevronDown size={26} strokeWidth={1.75} /></button>
-          <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{queueLabel ? `${queueLabel} · ` : ""}{PROVIDER_LABEL[pb.provider]} player</div></div>
+          <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{pb.provider === "external_embed" ? queueLabel || "" : `${queueLabel ? `${queueLabel} · ` : ""}${PROVIDER_LABEL[pb.provider]} player`}</div></div>
           <button className="p-btn" onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"}>{fs ? <Minimize size={22} strokeWidth={1.75} /> : <Maximize size={22} strokeWidth={1.75} />}</button>
         </div>
         {fs && <button className="p-btn embed-exit-fs" onClick={toggleFs} aria-label="Exit fullscreen"><Minimize size={22} strokeWidth={1.75} /></button>}

@@ -42,7 +42,7 @@ def _detail(kind, tid):
          "overview": "About it.", "vote_average": 7.5, "vote_count": 100, "genres": [{"name": "Drama"}],
          "credits": {"cast": [{"id": 71, "name": "Test Actor", "character": "Lead", "profile_path": "/abc123.jpg"}, {"id": 72, "name": "Second Actor", "character": "Friend"}]}}
     if kind == "movie":
-        d.update(release_date="2020-05-01", runtime=100, imdb_id=f"tt{tid:07d}")
+        d.update(release_date=MODE.get("movie_dates", {}).get(tid, "2020-05-01"), runtime=100, imdb_id=f"tt{tid:07d}")
     else:
         d.update(first_air_date="2020-05-01", external_ids={"imdb_id": f"tt{tid:07d}"}, number_of_seasons=2, number_of_episodes=5, episode_run_time=[40],
                  seasons=[{"season_number": 1, "episode_count": 2}, {"season_number": 2, "episode_count": 3}])
@@ -205,6 +205,27 @@ class Flow(unittest.TestCase):
     def import_movies(self, *ids):
         raw = json.dumps({str(i): {"mode": "stream", "url": f"https://media.example.com/{i}.mp4"} for i in ids})
         return run(admin_catalog.import_movie_sources(admin_catalog.BulkMovieSourcesIn(json_text=raw, rights_confirmed=True)))
+
+    def test_upcoming_split_browse_featured_and_release_transition(self):
+        MODE["movie_dates"] = {1102: "2999-02-01", 1103: "2999-01-01"}
+        self.import_movies(1101, 1102, 1103)
+        run(catalog.save_discover(lambda s: s.update(featured=[{"kind": "movie", "id": 1102}])))
+        h = run(catalog.home())
+        self.assertEqual([x["id"] for x in h["movies"]["items"]], [1101])
+        self.assertEqual([x["id"] for x in h["upcoming"]["items"]], [1103, 1102])
+        self.assertEqual(h["featured"], [])
+        self.assertEqual([x["id"] for x in run(catalog.browse("upcoming", 1, 24))["items"]], [1103, 1102])
+        self.assertEqual([x["id"] for x in run(catalog.browse("movie", 1, 24))["items"]], [1101])
+        # Simulate metadata refresh after a date change, with old cache fields missing.
+        doc = _db.catalog_titles.docs["movie:1102"]
+        doc["slim"].pop("date")
+        doc["detail"].pop("date")
+        doc["detail_at"] = 0
+        MODE["movie_dates"][1102] = "2020-01-01"
+        catalog.invalidate()
+        h = run(catalog.home())
+        self.assertEqual([x["id"] for x in h["movies"]["items"]], [1101, 1102])
+        self.assertEqual([x["id"] for x in h["upcoming"]["items"]], [1103])
 
     def test_import_missing_metadata_does_not_select_or_save(self):
         MODE["missing"] = {424242}
@@ -413,6 +434,14 @@ class DiscoverApi(unittest.TestCase):
         _db.history.docs[key] = {"_id": key, "tg_id": 42, "key": key, "url": url, "position": 0, "duration": 0, "finished": False, "updated_at": 1, **kw}
 
     def title(self, kind, tid): return run(discover.title(kind, tid, self.R(), self.USER))
+
+    def test_unreleased_title_disables_watch_even_with_saved_source(self):
+        MODE["movie_dates"] = {1101: "2999-01-01"}
+        run(discover.sources.save("movie", 1101, "movie", "stream", "https://media.example.com/owned.mp4"))
+        d = self.title("movie", 1101)
+        self.assertTrue(d["upcoming"])
+        self.assertFalse(d["play"]["available"])
+        self.assertEqual(d["play"]["url"], "")
 
     def test_manual_movie_source_and_remove(self):
         src = discover.sources

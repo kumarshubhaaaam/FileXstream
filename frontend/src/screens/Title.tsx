@@ -79,6 +79,7 @@ export default function Title({ kind, id, tick, nowUrl, saved, onToggleSave, onP
   const main = (() => {
     if (!d) return null;
     const p = d.play;
+    if (d.upcoming) return { label: "Coming Soon", disabled: true, run: () => {} };
     if (!p.available) return { label: "Watch Now", disabled: true, run: () => {} };
     if (kind === "movie") {
       const pr = p.progress;
@@ -140,7 +141,7 @@ export default function Title({ kind, id, tick, nowUrl, saved, onToggleSave, onP
               <button className="btn" disabled={!main || main.disabled} onClick={() => main?.run()}><Play size={17} strokeWidth={2} fill="currentColor" />{main?.label}</button>
               <button className="btn ghost save" onClick={() => onToggleSave(d)} aria-label={saved ? "Remove from Saved" : "Save"} aria-pressed={saved}><Bookmark size={19} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} /></button>
             </div>
-            {!d.play.available && <Sorry name={d.title} />}
+            {d.upcoming ? <div className="sub" style={{ marginTop: 12 }}>Coming soon{fmtDate(d.date) ? ` · Scheduled release: ${fmtDate(d.date)}` : " · Release date to be announced"}</div> : !d.play.available && <Sorry name={d.title} />}
 
             {d.tagline && <p className="ti-tag">{d.tagline}</p>}
             {d.overview && (

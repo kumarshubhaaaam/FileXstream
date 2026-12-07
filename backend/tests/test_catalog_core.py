@@ -46,8 +46,16 @@ class Shaping(unittest.TestCase):
 
     def test_cards_are_small(self):
         c = cc.card(cc.slim("movie", MOVIE))
-        self.assertEqual(set(c), {"id", "kind", "title", "year", "poster", "rating", "rating_src"})
+        self.assertEqual(set(c), {"id", "kind", "title", "year", "poster", "rating", "rating_src", "date", "upcoming"})
         self.assertIn("backdrop", cc.featured_card(cc.slim("movie", MOVIE)))
+
+    def test_upcoming_release_date_and_status(self):
+        today = date(2026, 12, 7)
+        self.assertTrue(cc.movie_upcoming({"kind": "movie", "date": "2026-12-08"}, today))
+        self.assertFalse(cc.movie_upcoming({"kind": "movie", "date": "2026-12-07"}, today))
+        self.assertTrue(cc.movie_upcoming({"kind": "movie", "status": "Post Production"}, today))
+        self.assertFalse(cc.movie_upcoming({"kind": "movie", "date": "bad"}, today))
+        self.assertFalse(cc.movie_upcoming({"kind": "tv", "date": "2026-12-08"}, today))
 
     def test_movie_detail(self):
         d = cc.detail("movie", {**MOVIE, "imdb_id": "tt0133093", "runtime": 136, "genres": [{"name": "Action"}, {"name": "Sci-Fi"}], "tagline": "t", "status": "Released"})

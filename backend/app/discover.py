@@ -108,7 +108,7 @@ async def home(response: Response, user: dict = Depends(current_user)):
 @router.get("/list/{kind}", dependencies=[rate_limit("disc-list", settings.rate_default)])
 async def browse(kind: str, response: Response, page: int = 1, limit: int = 24, user: dict = Depends(current_user)):
     try:
-        out = await catalog.browse(_kind(kind), page, limit)
+        out = await catalog.browse(kind if kind == "upcoming" else _kind(kind), page, limit)
     except cc.CatalogError as e:
         raise _http(e)
     response.headers["Cache-Control"] = "no-store"
@@ -127,6 +127,10 @@ async def title(kind: str, tid: int, response: Response, user: dict = Depends(cu
     src = await _source(s)
     imdb, db = d.get("imdb_id", ""), get_db()
     d["img_base"] = settings.tmdb_image_base
+    d["upcoming"] = cc.movie_upcoming(d)
+    if d["upcoming"]:
+        d["play"] = {"available": False, "reason": "This movie has not been released yet.", "url": "", "progress": cc.progress_state(None)}
+        return d
     manual = await sources.get(kind, tid)
     if manual is not None or (kind == "movie" and (sources.licensed_movie(tid) is not None or cc.norm_settings(s.get("discover"))["india_auto_movies"])):
         d["play"] = await _manual_title(d, kind, manual or {}, s, user)

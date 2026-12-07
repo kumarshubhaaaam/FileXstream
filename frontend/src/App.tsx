@@ -7,8 +7,7 @@ import { preloadAds, unlockWithAd } from "./lib/ads";
 import { epCode, fmtWait, img, parseTitleLink, titleLink } from "./lib/format";
 import { prepareMega, prepareMegaItem } from "./lib/mega";
 import { tg } from "./lib/tg";
-import { isIOSDevice } from "./lib/device";
-import { DEFAULT_PREFS, type AdStatus, type AppConfig, type EpisodeQueue, type HomeCatalog, type MediaCard, type MediaKind, type Me, type PlayMeta, type Playback, type PlaylistItem, type Prefs, type TitleDetail, type VideoItem } from "./lib/types";
+import { DEFAULT_PREFS, type AdStatus, type AppConfig, type EpisodeQueue, type HomeCatalog, type CatalogSection, type MediaCard, type MediaKind, type Me, type PlayMeta, type Playback, type PlaylistItem, type Prefs, type TitleDetail, type VideoItem } from "./lib/types";
 import ImageViewer from "./player/ImageViewer";
 import Player from "./player/Player";
 import Browse from "./screens/Browse";
@@ -45,19 +44,12 @@ export default function App() {
   const [prepId, setPrepId] = useState<string | null>(null);        // file of the folder being opened
   const [viewer, setViewer] = useState<number | null>(null);        // index into the folder's images
   const [busy, setBusy] = useState(false);
-  const [iosNotice, setIOSNotice] = useState(false);
-  const blockIOSPlayback = useCallback(() => {
-    if (!isIOSDevice((window as any).Telegram?.WebApp?.platform, navigator.userAgent, navigator.maxTouchPoints)) return false;
-    tg.haptic("error");
-    setIOSNotice(true);
-    return true;
-  }, []);
   const [toastMsg, setToastMsg] = useState("");
   const [fatal, setFatal] = useState("");
   const [credits, setCredits] = useState(0);
   const [catalog, setCatalog] = useState<HomeCatalog | null>(null);   // Popular Movies & Series (homepage)
   const [catalogError, setCatalogError] = useState("");
-  const [browse, setBrowse] = useState<MediaKind | null>(null);          // "See all" list
+  const [browse, setBrowse] = useState<CatalogSection | null>(null);          // "See all" list
   const [title, setTitle] = useState<{ kind: MediaKind; id: number } | null>(null); // open movie / series page
   const [epq, setEpq] = useState<EpisodeQueue | null>(null);             // episodes around the one playing (Next / Previous)
   const [tick, setTick] = useState(0);                                   // bumps when the player closes: progress is re-read
@@ -118,15 +110,14 @@ export default function App() {
 
   // Playback has its own accessible close button; hide duplicate native Back.
   useEffect(() => {
-    tg.onBack(iosNotice ? () => setIOSNotice(false) : playback ? null : viewer !== null ? () => setViewer(null) : title ? closeTitle : browse ? () => setBrowse(null) : playlist ? () => setPlaylist(null) : null);
-  }, [iosNotice, playback, viewer, playlist, title, browse]); // eslint-disable-line react-hooks/exhaustive-deps
+    tg.onBack(playback ? null : viewer !== null ? () => setViewer(null) : title ? closeTitle : browse ? () => setBrowse(null) : playlist ? () => setPlaylist(null) : null);
+  }, [playback, viewer, playlist, title, browse]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const perAd = config?.ads?.videos_per_ad ?? 0;
   const adsUsedUp = !!config?.ads && adStatus !== null && adStatus.left <= 0; // today's ad limit is reached
 
   // Files of an opened Mega folder: no /api/resolve here, so the whole folder stays at the one credit it cost to open.
   const playVideo = useCallback(async (pl: Playback, it: PlaylistItem) => {
-    if (blockIOSPlayback()) return;
     setPrepId(it.id);
     try {
       setPlayback(await prepareMegaItem(pl, it));
@@ -135,7 +126,7 @@ export default function App() {
       tg.haptic("error");
       toast(e instanceof ApiError ? e.message : "Couldn't open this video");
     } finally { setPrepId(null); }
-  }, [toast, blockIOSPlayback]);
+  }, [toast]);
 
   const openFolderItem = useCallback((pl: Playback, it: PlaylistItem) => {
     if (it.type === "image") {
@@ -146,7 +137,6 @@ export default function App() {
 
   // `meta` (from the Movies & Series pages / History) only replaces the title and thumbnail shown and saved for the play
   const stream = useCallback(async (url: string, skipGate = false, meta?: PlayMeta) => {
-    if (blockIOSPlayback()) return;
     const ads = configRef.current?.ads;
     if (ads && !skipGate && creditsRef.current <= 0) { gateMeta.current = meta; setGate(url); return; } // no free videos left: offer the ad button
     setBusy(true);
@@ -172,10 +162,9 @@ export default function App() {
       else if (meta && e instanceof ApiError && ![401, 429].includes(e.status)) setSorry(meta.title.split(" · ")[0]); // a title / episode from the Movies & Series pages
       else toast(e instanceof ApiError ? e.message : "Something went wrong");
     } finally { setBusy(false); }
-  }, [toast, openFolderItem, blockIOSPlayback]);
+  }, [toast, openFolderItem]);
 
   const unlock = async () => {
-    if (blockIOSPlayback()) return;
     const ads = configRef.current?.ads;
     if (!ads || unlocking || adsUsedUp) return;
     tg.haptic("medium");
@@ -347,15 +336,6 @@ export default function App() {
           </button>
           {adStatus && !adsUsedUp && <p className="sub" style={{ fontSize: 13, textAlign: "center" }}>{adStatus.left} of {adStatus.cap} ads left today</p>}
         </Sheet>
-      )}
-      {iosNotice && (
-        <div className="ios-notice-overlay" onKeyDown={(e) => { if (e.key === "Escape") setIOSNotice(false); if (e.key === "Tab") e.preventDefault(); }}>
-          <section className="ios-notice" role="alertdialog" aria-modal="true" aria-labelledby="ios-notice-title" aria-describedby="ios-notice-body">
-            <h2 id="ios-notice-title" className="h-section">iOS Not Supported</h2>
-            <p id="ios-notice-body" className="sub">Currently, we do not support video streaming on iOS devices, including iPhone and iPad. Please use an Android device or a desktop browser.</p>
-            <button autoFocus className="btn block" onClick={() => setIOSNotice(false)}>OK</button>
-          </section>
-        </div>
       )}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </div>

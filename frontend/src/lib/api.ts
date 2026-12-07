@@ -1,5 +1,5 @@
 import { tg } from "./tg";
-import type { AdNetwork, AdStatus, AppConfig, CatalogPage, HomeCatalog, MediaKind, Me, Playback, Prefs, SeasonData, TitleDetail, VideoItem } from "./types";
+import type { AdNetwork, AdStatus, AppConfig, CatalogPage, CatalogSection, HomeCatalog, MediaKind, Me, Playback, Prefs, SeasonData, TitleDetail, VideoItem } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code = "") {
@@ -53,7 +53,7 @@ export const api = {
   adClaim: (ymid: string) => authed<{ status: string; credits: number; videos?: number; ads?: AdStatus }>("POST", "/api/ads/claim", { ymid }),
   adEvent: (event: "requested" | "completed" | "failed" | "skipped", network: AdNetwork) => authed("POST", "/api/ads/event", { event, network }),
   discoverHome: () => authed<HomeCatalog>("GET", "/api/discover/home"),
-  discoverList: (kind: MediaKind, page: number) => authed<CatalogPage>("GET", `/api/discover/list/${kind}?page=${page}&limit=24`),
+  discoverList: (kind: CatalogSection, page: number) => authed<CatalogPage>("GET", `/api/discover/list/${kind}?page=${page}&limit=24`),
   discoverTitle: (kind: MediaKind, id: number) => authed<TitleDetail>("GET", `/api/discover/title/${kind}/${id}`),
   discoverSeason: (id: number, season: number) => authed<SeasonData>("GET", `/api/discover/tv/${id}/season/${season}`),
   reportContent: (v: { url: string; title: string; reason: string; note: string }) => authed("POST", "/api/report/content", v),

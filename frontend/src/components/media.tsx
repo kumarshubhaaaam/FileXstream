@@ -1,6 +1,6 @@
 import { Clapperboard, Star } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { img, kindLabel } from "../lib/format";
+import { img, kindLabel, fmtDate } from "../lib/format";
 import type { MediaCard } from "../lib/types";
 
 /** Lazy image with a quiet fade-in. The surface behind it is the skeleton, so layout never jumps. */
@@ -25,7 +25,7 @@ export function Poster({ c, base }: { c: Pick<MediaCard, "poster" | "title" | "k
     <div className="poster">
       <Clapperboard size={22} strokeWidth={1.5} className="ph" />
       <LazyImg src={img(base, c.poster, "w342")} srcSet={`${img(base, c.poster, "w185")} 185w, ${img(base, c.poster, "w342")} 342w, ${img(base, c.poster, "w500")} 500w`} sizes="(max-width: 480px) 33vw, 160px" alt="" />
-      <span className="kind">{kindLabel(c.kind)}</span>
+      <span className="kind">{c.upcoming ? "Upcoming" : kindLabel(c.kind)}</span>
       <Rating value={c.rating} src={c.rating_src} />
     </div>
   );
@@ -36,7 +36,7 @@ export function PosterCard({ c, base, onOpen }: { c: MediaCard; base: string; on
     <button className="pcard" onClick={() => onOpen(c)} aria-label={`${c.title}${c.year ? `, ${c.year}` : ""}, ${kindLabel(c.kind)}`}>
       <Poster c={c} base={base} />
       <div className="t clamp2">{c.title}</div>
-      <div className="meta">{c.year || ""}</div>
+      <div className="meta">{c.upcoming ? (fmtDate(c.date ?? "") || "Coming soon") : (c.year || "")}</div>
     </button>
   );
 }

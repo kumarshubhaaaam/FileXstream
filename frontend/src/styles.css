@@ -278,9 +278,3 @@ select.sel { background: var(--surface-2); border: 0; border-radius: var(--r-s);
 .player.embed.fs .embed-top { display: none; }
 .player.embed.fs .embed-exit-fs { position: absolute; z-index: 5; bottom: calc(var(--player-bottom) + 12px); right: calc(var(--player-right) + 12px); background: rgba(0,0,0,.65); }
 .player:fullscreen { width: 100%; height: 100%; }
-
-/* iOS playback notice: independent of the player and respects the app theme. */
-.ios-notice-overlay { position: fixed; inset: 0; z-index: 150; background: rgba(0,0,0,.58); display: grid; place-items: center; padding: 24px; }
-.ios-notice { width: min(100%, 360px); background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 24px; text-align: center; }
-.ios-notice .h-section { font-size: 20px; margin-bottom: 10px; }
-.ios-notice .sub { margin-bottom: 20px; }

@@ -74,6 +74,19 @@ def pick_rating(tmdb_vote, tmdb_votes, imdb) -> tuple[float | None, str]:
     return None, ""
 
 
+def movie_upcoming(item: dict, today: date | None = None) -> bool:
+    """TMDB release metadata only; unknown dates are not guessed from ratings or the year."""
+    if item.get("kind") != "movie":
+        return False
+    today = today or date.today()
+    try:
+        released_on = date.fromisoformat(item.get("date") or item.get("release_date") or "")
+    except (ValueError, TypeError):
+        released_on = None
+    status = str(item.get("status") or "").strip().lower()
+    return bool((released_on and released_on > today) or status in {"rumored", "planned", "in production", "post production"})
+
+
 # ------------------------------------------------------------------ TMDB -> our shapes
 def slim(kind: str, raw: dict, imdb_rating: float | None = None) -> dict | None:
     """One TMDB list/detail entry -> the small card we store. None when it has no id, title or poster (not showable)."""
@@ -88,6 +101,8 @@ def slim(kind: str, raw: dict, imdb_rating: float | None = None) -> dict | None:
     return {
         "id": tid, "kind": kind, "title": title,
         "year": year_of(raw.get("release_date") if kind == "movie" else raw.get("first_air_date")),
+        "date": _text(raw.get("release_date") if kind == "movie" else raw.get("first_air_date"), 10),
+        "status": _text(raw.get("status"), 40),
         "poster": poster, "backdrop": img_path(raw.get("backdrop_path")),
         "overview": _text(raw.get("overview"), 240),
         "rating": rating, "rating_src": src,
@@ -106,7 +121,8 @@ def with_rating(item: dict, imdb_rating: float | None, tmdb_vote=None, tmdb_vote
 
 def card(item: dict) -> dict:
     """What a rail / grid card needs (and nothing else), keeping list payloads small."""
-    return {k: item.get(k) for k in ("id", "kind", "title", "year", "poster", "rating", "rating_src")}
+    return {**{k: item.get(k) for k in ("id", "kind", "title", "year", "poster", "rating", "rating_src")},
+            "date": item.get("date", ""), "upcoming": movie_upcoming(item)}
 
 
 def featured_card(item: dict) -> dict:
