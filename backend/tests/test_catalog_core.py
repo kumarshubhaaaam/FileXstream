@@ -127,10 +127,10 @@ class Settings(unittest.TestCase):
 
     def test_merge_order_exclusion_count(self):
         auto = [{"id": i} for i in range(1, 11)]
-        s = cc.norm_settings({"movies_count": 5, "excluded": {"movie": [2]}})
-        self.assertEqual([i["id"] for i in cc.merge_list("movie", auto, [{"id": 9}, {"id": 1}], s)], [9, 1, 3, 4, 5])
-        s2 = cc.norm_settings({"movies_count": 3, "excluded": {"movie": [9]}})
-        self.assertEqual([i["id"] for i in cc.merge_list("movie", auto, [{"id": 9}], s2)], [1, 2, 3])  # excluded wins over pinned
+        s = cc.norm_settings({"movies_count": 1, "order": {"movie": [9, 1, 2]}, "excluded": {"movie": [2]}})
+        self.assertEqual([i["id"] for i in cc.merge_list("movie", auto, [{"id": 1}, {"id": 9}, {"id": 2}], s)], [9, 1])
+        self.assertEqual(cc.merge_list("movie", auto, [], cc.norm_settings(None)), [])
+        self.assertFalse(cc.norm_settings({"auto_update": True})["auto_update"])
 
     def test_paginate(self):
         items = list(range(55))

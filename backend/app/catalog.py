@@ -343,21 +343,15 @@ async def home() -> dict:
         for kind, key in (("movie", "movies"), ("tv", "series")):
             if not cc.kind_enabled(s, kind):
                 continue
-            await _ensure_loaded(kind)
             items, updated = await _effective(kind, s)
-            doc = await get_db().catalog.find_one({"_id": kind}) or {}
             out[key] = {"items": [cc.card(i) for i in items], "total": len(items), "updated_at": updated}
-            if not items and doc.get("error"):
-                out["error"] = doc["error"]
         if s["featured_enabled"]:
             for f in s["featured"]:
-                if not cc.kind_enabled(s, f["kind"]):
+                if not cc.kind_enabled(s, f["kind"]) or f["id"] not in s["order"][f["kind"]] or f["id"] in s["excluded"][f["kind"]]:
                     continue
                 it = await title_slim(f["kind"], f["id"])
                 if it:
                     out["featured"].append(cc.featured_card(it))
-    if not out["error"] and configured() and not (out["movies"] or {}).get("items") and not (out["series"] or {}).get("items") and (out["movies"] or out["series"]):
-        out["error"] = "Nothing to show yet. Please try again in a moment."
     _home_cache["home"] = (time.monotonic(), out)
     return out
 
@@ -366,7 +360,6 @@ async def browse(kind: str, page: int, limit: int) -> dict:
     s = cc.norm_settings((await get_settings()).get("discover"))
     if kind not in cc.KINDS or not cc.kind_enabled(s, kind) or not configured():
         raise cc.CatalogError("Not found", "not_found")
-    await _ensure_loaded(kind)
     items, _ = await _effective(kind, s)
     res = cc.paginate([cc.card(i) for i in items], page, limit)
     return res
@@ -398,8 +391,8 @@ async def admin_view(kind: str) -> dict:
         it = byid.get(tid) or await title_slim(kind, tid)
         if it:
             removed.append(cc.card(it))
-    return {"items": [cc.card(i) for i in items], "removed": removed, "updated_at": updated, "error": doc.get("error", ""),
-            "auto_total": len(doc.get("items") or [])}
+    return {"items": [cc.card(i) for i in items], "removed": removed, "updated_at": updated, "error": "",
+            "auto_total": 0}
 
 
 async def save_discover(mutator) -> dict:
@@ -407,6 +400,7 @@ async def save_discover(mutator) -> dict:
     cur = cc.norm_settings((await get_settings(fresh=True)).get("discover"))
     mutator(cur)
     new = cc.norm_settings(cur)
+    new["featured"] = [f for f in new["featured"] if f["id"] in new["order"][f["kind"]] and f["id"] not in new["excluded"][f["kind"]]]
     await update_settings({"discover": new})
     invalidate()
     await touch_curated(new)

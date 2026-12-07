@@ -47,7 +47,6 @@ async def lifespan(app: FastAPI):
     if not settings.secret_key or len(settings.secret_key) < 16:
         raise RuntimeError("SECRET_KEY must be set (16+ chars)")
     await ensure_indexes()
-    catalog_task = asyncio.create_task(catalog.scheduler())  # automatic Popular Movies & Series updates (idle without a TMDB key)
     poll_task = None
     if settings.bot_token and settings.bot_mode != "off":
         bot = get_bot()
@@ -62,7 +61,6 @@ async def lifespan(app: FastAPI):
             await bot.delete_webhook(drop_pending_updates=True)
             poll_task = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
     yield
-    catalog_task.cancel()
     if poll_task:
         poll_task.cancel()
     if settings.bot_token:

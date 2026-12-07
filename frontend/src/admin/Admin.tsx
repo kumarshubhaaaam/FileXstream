@@ -129,12 +129,12 @@ function CatalogView() {
   const section = (kind: "movie" | "tv", label: string) => {
     const d: CatKind | null = c[kind];
     const on = kind === "movie" ? s.movies_enabled : s.series_enabled;
-    const countKey = kind === "movie" ? "movies_count" : "series_count";
+
     return (
       <div className="panel"><h2>{label}</h2>
         <div className="cell"><span className="k">Show on homepage</span><button className="switch" role="switch" aria-checked={on} aria-label={`Show ${label}`} onClick={() => patch({ [kind === "movie" ? "movies_enabled" : "series_enabled"]: !on })} /></div>
-        <div className="cell"><span className="k">Titles displayed (1–100)</span>
-          <input className="in" type="number" min={1} max={100} style={{ width: 90 }} defaultValue={s[countKey]} key={s[countKey]} onBlur={(e) => { const n = Math.max(1, Math.min(100, Number(e.target.value) || 50)); if (n !== s[countKey]) patch({ [countKey]: n }); }} /></div>
+        <div className="cell"><div><div className="k">Selected titles: {d?.items.length ?? 0}</div><div className="hint">Only titles you add are displayed.</div></div>
+          <button className="btn danger sm" disabled={!!busy || !c.configured} onClick={() => { if (window.confirm(`Clear all ${label.toLowerCase()}? Saved playback sources will be retained.`)) run("clear", () => adminApi.call("POST", "/catalog/clear", { kind }), "Section cleared"); }}>Clear all</button></div>
         <div className="pad form">
           <form className="toolbar" style={{ margin: 0 }} onSubmit={(e) => { e.preventDefault(); search(kind); }}>
             <input className="in" placeholder={`Search ${kind === "movie" ? "movie" : "series"} by title or IMDb ID (tt...)`} value={q[kind]} onChange={(e) => setQ({ ...q, [kind]: e.target.value })} />
@@ -145,7 +145,7 @@ function CatalogView() {
               <button className="btn ghost sm" disabled={!!busy} onClick={() => run("add", async () => { await adminApi.call("POST", `/catalog/${kind}/add`, { id: x.id }); setFound({ ...found, [kind]: [] }); setEditor({kind, id: x.id}); }, "Added to the top — set a playback source")}>Add</button></div>
           ))}
         </div>
-        {!d || !d.items.length ? <div className="pad sub">{d?.error ? `Last update failed: ${d.error}` : "Nothing loaded yet. Use Update now."}</div> : (
+        {!d || !d.items.length ? <div className="pad sub">{d?.error ? `Last update failed: ${d.error}` : "No selected titles. Search by title or IMDb ID to add one."}</div> : (
           <div className="tbl-wrap"><table className="t"><thead><tr><th>#</th><th /><th>Title</th><th>Rating</th><th /></tr></thead><tbody>
             {d.items.map((x, i) => (
               <tr key={x.id}><td className="mono">{i + 1}</td><td>{thumb(x.poster)}</td><td>{x.title} <span className="sub">{x.year || ""}</span></td><td className="mono">{rate(x)}</td>
@@ -158,10 +158,10 @@ function CatalogView() {
                   <button className="btn danger sm" disabled={!!busy} onClick={() => run("rm", () => adminApi.call("DELETE", `/catalog/${kind}/${x.id}`))}>Remove</button></td></tr>))}
           </tbody></table></div>)}
         {d && d.removed.length > 0 && (
-          <div className="pad"><div className="label" style={{ marginBottom: 8 }}>Removed (stay hidden after updates)</div>
+          <div className="pad"><div className="label" style={{ marginBottom: 8 }}>Removed (restore manually)</div>
             {d.removed.map((x) => <div key={x.id} style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 6 }}><span style={{ flex: 1 }}>{x.title} <span className="sub">{x.year || ""}</span></span>
               <button className="btn ghost sm" disabled={!!busy} onClick={() => run("restore", () => adminApi.call("POST", `/catalog/${kind}/${x.id}/restore`))}>Restore</button></div>)}</div>)}
-        {d && s.order[kind].length > 0 && <div className="pad"><button className="btn ghost sm" disabled={!!busy} onClick={() => order(kind, [])}>Reset to automatic popularity order</button></div>}
+
       </div>
     );
   };
@@ -171,15 +171,10 @@ function CatalogView() {
       {editor && <CatalogSources key={`${editor.kind}:${editor.id}`} {...editor} close={() => setEditor(null)} />}
       {!c.configured && <div className="panel"><div className="pad">Set <span className="mono">TMDB_API_KEY</span> (or <span className="mono">TMDB_ACCESS_TOKEN</span>) in the server environment. Until then the Popular sections stay hidden for users.</div></div>}
       {note && <p className="meta" style={{ marginBottom: 12 }} role="status">{note}</p>}
-      <div className="panel"><h2>Catalog updates</h2>
-        <div className="cell"><div><div className="k">Automatic updates</div><div className="hint">Reads TMDB popularity on a schedule. Users never call TMDB.</div></div>
-          <button className="switch" role="switch" aria-checked={s.auto_update} aria-label="Automatic updates" onClick={() => patch({ auto_update: !s.auto_update })} /></div>
-        <div className="cell"><span className="k">Update every (hours)</span>
-          <input className="in" type="number" min={1} max={168} style={{ width: 90 }} defaultValue={s.update_hours} key={s.update_hours} onBlur={(e) => { const n = Math.max(1, Math.min(168, Number(e.target.value) || 24)); if (n !== s.update_hours) patch({ update_hours: n }); }} /></div>
-        <div className="cell"><div><div className="k">Include popular Indian series</div><div className="hint">Mixes TMDB's popular Indian series (e.g. Panchayat) into Popular Series. Press Update now to apply.</div></div>
-          <button className="switch" role="switch" aria-checked={s.series_india} aria-label="Indian series" onClick={() => patch({ series_india: !s.series_india })} /></div>
-        <div className="cell"><div><div className="k">Manual update</div><div className="hint">{c.movie?.updated_at ? `Movies updated ${when(c.movie.updated_at)}` : "Movies not loaded yet"} · {c.tv?.updated_at ? `Series updated ${when(c.tv.updated_at)}` : "Series not loaded yet"}</div></div>
-          <button className="btn sm" disabled={!c.configured || !!busy} onClick={() => run("refresh", () => adminApi.call("POST", "/catalog/refresh", { kind: "all" }), "Catalog updated")}>{busy === "refresh" ? "Updating…" : "Update now"}</button></div>
+      <div className="panel"><h2>Manual catalog</h2>
+        <div className="cell"><div><div className="k">Manual selection only</div><div className="hint">No automatic popularity updates or replacement titles. Existing selected titles remain until you remove them.</div></div></div>
+        <div className="cell"><div><div className="k">Clear both sections</div><div className="hint">Remove all selected movies, series and featured titles. Saved playback sources are retained.</div></div>
+          <button className="btn danger sm" disabled={!!busy || !c.configured} onClick={() => { if (window.confirm("Clear all movies and series?")) run("clear", () => adminApi.call("POST", "/catalog/clear", { kind: "all" }), "Catalog cleared"); }}>Clear all</button></div>
         <div className="cell"><span className="k">Rating source</span><span className={`pill ${c.imdb_ratings ? "ok" : ""}`}>{c.imdb_ratings ? "IMDb (OMDb key set)" : "TMDB score (set OMDB_API_KEY for IMDb)"}</span></div>
       </div>
       <div className="panel"><h2>Featured</h2>

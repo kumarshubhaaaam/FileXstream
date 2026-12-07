@@ -101,7 +101,7 @@ async def _manual_title(d, kind, doc, s, user):
 
 @router.get("/home", dependencies=[rate_limit("disc-home", settings.rate_default)])
 async def home(response: Response, user: dict = Depends(current_user)):
-    response.headers["Cache-Control"] = "private, max-age=60"
+    response.headers["Cache-Control"] = "no-store"
     return await catalog.home()
 
 
@@ -111,7 +111,7 @@ async def browse(kind: str, response: Response, page: int = 1, limit: int = 24, 
         out = await catalog.browse(_kind(kind), page, limit)
     except cc.CatalogError as e:
         raise _http(e)
-    response.headers["Cache-Control"] = "private, max-age=60"
+    response.headers["Cache-Control"] = "no-store"
     return out
 
 

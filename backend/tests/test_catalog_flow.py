@@ -134,16 +134,17 @@ class HTTPException(Exception):
 class _Router:
     def __init__(self, **kw): pass
     def get(self, *a, **k): return lambda f: f
+    post = put = delete = get
 
 
 _fastapi_before = sys.modules.get("fastapi")
 sys.modules["fastapi"] = types.SimpleNamespace(APIRouter=_Router, Depends=lambda f=None: None, HTTPException=HTTPException, Response=object)
 import hashlib  # noqa: E402
 sys.modules["app.api"] = types.SimpleNamespace(video_key=lambda u: hashlib.sha1(u.strip().encode()).hexdigest()[:20])
-sys.modules["app.security"] = types.SimpleNamespace(current_user=None, rate_limit=lambda *a, **k: None)
+sys.modules["app.security"] = types.SimpleNamespace(current_user=None, admin_required=None, rate_limit=lambda *a, **k: None)
 sys.modules["app.ssrf"] = types.SimpleNamespace(UnsafeURL=UnsafeURL, safe_request=safe_request, validate_url=validate_url)
 sys.modules["app.db"] = types.SimpleNamespace(get_db=lambda: _db, ping=None, ensure_indexes=None)
-from app import catalog, catalog_core as cc, discover, hdplay4u  # noqa: E402
+from app import catalog, catalog_core as cc, discover, hdplay4u, admin_catalog  # noqa: E402
 from app.config import settings  # noqa: E402
 import app.settings_store as _store  # noqa: E402  (the real store, running on the fake DB)
 
@@ -177,17 +178,12 @@ class Flow(unittest.TestCase):
     def test_movies_off_by_default_series_on(self):
         _db.c.clear(); catalog.invalidate(); _store._cache = None
         h = run(catalog.home())
-        self.assertEqual((h["movies"], h["series"]["total"]), (None, 50))
+        self.assertEqual((h["movies"], h["series"]["total"]), (None, 0))
 
-    def test_indian_series_mixed_in(self):
-        run(catalog.save_discover(lambda s: s.update(series_india=True)))
-        ids = [i["id"] for i in run(catalog.home())["series"]["items"]]
-        self.assertTrue(any(i >= 9000 for i in ids) and any(i < 9000 for i in ids))
-        self.assertTrue(ids[1] >= 9000)  # alternates: global, Indian, global, ...
-        self.assertEqual(len(ids), len(set(ids)))
-        n = len(CALLS); self.assertTrue(any("discover/tv" in u for u in CALLS))
-        run(catalog.save_discover(lambda s: s.update(series_india=False))); run(catalog.refresh("tv", enrich=False))
-        self.assertFalse(any(i >= 9000 for i in [x["id"] for x in run(catalog.home())["series"]["items"]]))
+    def test_old_automatic_list_is_never_displayed(self):
+        run(catalog.refresh("tv", enrich=False))
+        self.assertEqual(run(catalog.home())["series"]["total"], 0)
+        self.assertEqual(run(catalog.browse("tv", 1, 24))["total"], 0)
 
     def test_unconfigured_is_empty_and_makes_no_requests(self):
         cfg(tmdb_api_key="")
@@ -197,31 +193,24 @@ class Flow(unittest.TestCase):
 
     def test_first_load_then_served_from_cache(self):
         h = run(catalog.home())
-        self.assertEqual((h["movies"]["total"], h["series"]["total"]), (50, 50))
-        self.assertTrue(all(i["poster"] for i in h["movies"]["items"]))
-        self.assertEqual(h["movies"]["items"][0]["kind"], "movie")
-        n = len(CALLS)
-        self.assertEqual(n, 12)  # 6 popular pages per kind, nothing else
-        catalog.invalidate(); run(catalog.home()); run(catalog.browse("movie", 1, 24)); run(catalog.browse("tv", 3, 24))
-        self.assertEqual(len(CALLS), n)  # users never trigger TMDB again
+        self.assertEqual((h["movies"]["total"], h["series"]["total"], h["error"]), (0, 0, ""))
+        catalog.invalidate(); run(catalog.home()); run(catalog.browse("movie", 1, 24))
+        self.assertEqual(CALLS, [])
 
     def test_api_key_goes_in_the_query_or_bearer_never_in_errors(self):
-        run(catalog.home())
+        run(catalog.search("movie", "sample"))
         self.assertTrue(all("api_key=k-secret-123" in u for u in CALLS))
         cfg(tmdb_api_key="", tmdb_access_token="tok-abc"); CALLS.clear(); _db.c.clear(); catalog.invalidate()
-        run(catalog.home())
+        run(catalog.search("movie", "sample"))
         self.assertTrue(CALLS and not any("api_key" in u or "tok-abc" in u for u in CALLS))
         MODE["raise"] = RuntimeError("boom https://x?api_key=k-secret-123")
         with self.assertRaises(cc.CatalogError) as cm: run(catalog.tmdb("/movie/1"))
         self.assertNotIn("k-secret", cm.exception.message)
 
     def test_count_and_pagination(self):
-        run(catalog.home())
-        run(catalog.save_discover(lambda s: s.update(movies_count=30)))
+        run(catalog.save_discover(lambda s: (s.update(movies_count=1), s["order"].update(movie=list(range(1,31))))))
         b = run(catalog.browse("movie", 2, 24))
         self.assertEqual((b["total"], b["pages"], len(b["items"])), (30, 2, 6))
-        run(catalog.save_discover(lambda s: s.update(movies_count=100)))
-        self.assertEqual(run(catalog.browse("movie", 1, 50))["total"], 100)  # 6 pages x 19 showable = 114, the catalog keeps 100
 
     def test_disabled_section_is_hidden_and_not_browsable(self):
         run(catalog.save_discover(lambda s: s.update(series_enabled=False)))
@@ -230,39 +219,46 @@ class Flow(unittest.TestCase):
         with self.assertRaises(cc.CatalogError): run(catalog.browse("tv", 1, 24))
 
     def test_admin_add_remove_reorder_featured(self):
-        run(catalog.home())
-        first = run(catalog.home())["movies"]["items"]
-        ids = [i["id"] for i in first]
-        # add a title that is not in the automatic list
-        run(catalog.detail("movie", 777))
-        run(catalog.save_discover(lambda s: s["order"].__setitem__("movie", [777])))
-        h = run(catalog.home())["movies"]["items"]
-        self.assertEqual(h[0]["id"], 777); self.assertEqual(len(h), 50)
-        # remove an automatic title
-        run(catalog.save_discover(lambda s: s["excluded"].__setitem__("movie", [ids[0]])))
-        self.assertNotIn(ids[0], [i["id"] for i in run(catalog.home())["movies"]["items"]])
-        view = run(catalog.admin_view("movie"))
-        self.assertEqual([r["id"] for r in view["removed"]], [ids[0]])
-        # exact reorder
-        run(catalog.save_discover(lambda s: s["order"].__setitem__("movie", [ids[5], ids[4], ids[3]])))
-        self.assertEqual([i["id"] for i in run(catalog.home())["movies"]["items"]][:3], [ids[5], ids[4], ids[3]])
-        # an empty order returns to the automatic order
-        run(catalog.save_discover(lambda s: s["order"].__setitem__("movie", [])))
-        self.assertEqual(run(catalog.home())["movies"]["items"][0]["id"], ids[1])
-        # featured
-        run(catalog.save_discover(lambda s: s.update(featured=[{"kind": "tv", "id": 5100}, {"kind": "movie", "id": 99999}])))
-        f = run(catalog.home())["featured"]
-        self.assertEqual([x["id"] for x in f], [5100, 99999])  # unknown ids are fetched and verified
-        self.assertIn("backdrop", f[0])
-        run(catalog.save_discover(lambda s: s.update(featured_enabled=False)))
+        run(catalog.refresh("movie", enrich=False))
+        for tid in (777, 778, 779):
+            run(admin_catalog.add("movie", admin_catalog.TitleIn(id=tid)))
+        ids = lambda: [i["id"] for i in run(catalog.home())["movies"]["items"]]
+        self.assertEqual(ids(), [779, 778, 777])
+        run(admin_catalog.reorder("movie", admin_catalog.OrderIn(ids=[777, 779, 778])))
+        self.assertEqual(ids(), [777, 779, 778])
+        run(admin_catalog.featured(admin_catalog.FeaturedIn(items=[{"kind":"movie","id":777}])))
+        self.assertEqual([f["id"] for f in run(catalog.home())["featured"]], [777])
+        run(admin_catalog.remove("movie", 777))
+        self.assertEqual(ids(), [779, 778])
         self.assertEqual(run(catalog.home())["featured"], [])
+        self.assertEqual([r["id"] for r in run(catalog.admin_view("movie"))["removed"]], [777])
+        run(admin_catalog.restore("movie", 777))
+        self.assertEqual(ids(), [779, 778, 777])
+        run(admin_catalog.reorder("movie", admin_catalog.OrderIn(ids=[])))
+        self.assertEqual(ids(), [])
+        self.assertEqual(run(catalog.browse("movie", 1, 24))["total"], 0)
+
+    def test_clear_all_preserves_sources_and_stays_empty(self):
+        for k in ("movie", "tv"):
+            run(admin_catalog.add(k, admin_catalog.TitleIn(id=77)))
+        run(discover.sources.save("movie",77,"movie","stream","https://media.example.com/owned.mp4"))
+        run(admin_catalog.clear(admin_catalog.RefreshIn(kind="movie")))
+        h = run(catalog.home())
+        self.assertEqual((h["movies"]["total"], h["series"]["total"]), (0, 1))
+        run(admin_catalog.clear(admin_catalog.RefreshIn(kind="all")))
+        h = run(catalog.home())
+        self.assertEqual((h["movies"]["total"], h["series"]["total"], h["error"]), (0, 0, ""))
+        self.assertTrue(run(discover.sources.get("movie",77))["links"])
+        with self.assertRaises(HTTPException): run(admin_catalog.refresh(admin_catalog.RefreshIn()))
+        run(admin_catalog.add("movie", admin_catalog.TitleIn(id=77)))
+        self.assertTrue(run(discover.sources.get("movie",77))["links"])
 
     def test_unknown_curated_title_is_skipped_not_fatal(self):
         MODE["missing"] = {424242}
         run(catalog.home())
         run(catalog.save_discover(lambda s: s["order"].__setitem__("movie", [424242])))
         items = run(catalog.home())["movies"]["items"]
-        self.assertNotIn(424242, [i["id"] for i in items]); self.assertEqual(len(items), 50)
+        self.assertNotIn(424242, [i["id"] for i in items]); self.assertEqual(len(items), 0)
 
     def test_detail_cached_and_imdb_id_present(self):
         d = run(catalog.detail("tv", 5100)); n = len(CALLS)
@@ -292,6 +288,7 @@ class Flow(unittest.TestCase):
         cfg(omdb_api_key="omdb-k"); MODE["omdb"] = {"tt0001100": {"Response": "True", "imdbRating": "9.1", "imdbVotes": "5"}}
         changed = run(catalog.enrich("movie"))
         self.assertEqual(changed, 1)
+        run(catalog.save_discover(lambda s: s["order"].update(movie=[1100,1101])))
         cards = run(catalog.home())["movies"]["items"]
         top = next(c for c in cards if c["id"] == 1100)
         self.assertEqual((top["rating"], top["rating_src"]), (9.1, "imdb"))
@@ -302,7 +299,7 @@ class Flow(unittest.TestCase):
         run(catalog.home())
         MODE["raise"] = OSError("down")
         with self.assertRaises(cc.CatalogError): run(catalog.refresh("movie"))
-        self.assertEqual(run(catalog.home())["movies"]["total"], 50)
+        self.assertEqual(run(catalog.home())["movies"]["total"], 0)
         self.assertTrue(_db.catalog.docs["movie"]["error"])
         MODE.clear(); run(catalog.refresh("movie"))
         self.assertEqual(_db.catalog.docs["movie"]["error"], "")
@@ -319,7 +316,7 @@ class Flow(unittest.TestCase):
     def test_total_outage_on_first_load_is_not_hammered(self):
         MODE["raise"] = OSError("down")
         h = run(catalog.home())
-        self.assertEqual((h["movies"]["total"], bool(h["error"])), (0, True))
+        self.assertEqual((h["movies"]["total"], bool(h["error"])), (0, False))
         n = len(CALLS); catalog.invalidate(); run(catalog.home())
         self.assertEqual(len(CALLS), n)  # a failed load is retried by the scheduler, not on every visit
 

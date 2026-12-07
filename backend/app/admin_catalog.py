@@ -31,6 +31,8 @@ async def overview():
         for k in cc.KINDS:
             out[k] = await catalog.admin_view(k)
         for f in s["featured"]:
+            if f["id"] not in s["order"][f["kind"]] or f["id"] in s["excluded"][f["kind"]]:
+                continue
             it = await catalog.title_slim(f["kind"], f["id"])
             if it:
                 out["featured"].append(cc.card(it))
@@ -61,18 +63,8 @@ class RefreshIn(BaseModel):
 
 @router.post("/refresh", dependencies=[*auth, rate_limit("catalog-refresh", 6)])
 async def refresh(b: RefreshIn):
-    """Manual catalog update: re-read the popular list(s) from TMDB now."""
-    if not catalog.configured():
-        raise HTTPException(400, "Set TMDB_API_KEY (or TMDB_ACCESS_TOKEN) first")
-    done, errors = [], []
-    for k in (cc.KINDS if b.kind == "all" else (b.kind,)):
-        try:
-            done.append(await catalog.refresh(k))
-        except cc.CatalogError as e:
-            errors.append(f"{cc.KIND_LABEL[k]}: {e.message}")
-    if errors and not done:
-        raise HTTPException(502, "; ".join(errors))
-    return {"refreshed": done, "errors": errors}
+    """Automatic population is disabled, including legacy clients."""
+    raise HTTPException(400, "Manual catalog only. Add titles using search or IMDb ID.")
 
 
 @router.get("/search", dependencies=[*auth, rate_limit("catalog-search", 30)])
@@ -97,6 +89,8 @@ async def add(kind: str, b: TitleIn):
         raise _http(e)
 
     def edit(cur: dict):
+        if b.id not in cur["order"][kind] and len(cur["order"][kind]) >= cc.MAX_CURATED:
+            raise HTTPException(400, "Catalog limit reached")
         cur["order"][kind] = [b.id, *[i for i in cur["order"][kind] if i != b.id]]
         cur["excluded"][kind] = [i for i in cur["excluded"][kind] if i != b.id]
 
@@ -122,7 +116,16 @@ async def remove(kind: str, tid: int):
 @router.post("/{kind}/{tid}/restore", dependencies=[*auth, rate_limit("catalog-edit", 60)])
 async def restore(kind: str, tid: int):
     kind = _kind(kind)
-    await catalog.save_discover(lambda cur: cur["excluded"].__setitem__(kind, [i for i in cur["excluded"][kind] if i != tid]))
+    def edit(cur: dict):
+        if tid not in cur["excluded"][kind]:
+            return
+        cur["excluded"][kind] = [i for i in cur["excluded"][kind] if i != tid]
+        if tid not in cur["order"][kind]:
+            if len(cur["order"][kind]) >= cc.MAX_CURATED:
+                raise HTTPException(400, "Catalog limit reached")
+            cur["order"][kind].append(tid)
+    await catalog.save_discover(edit)
+    await sources.start(kind, tid)
     return {"ok": True}
 
 
@@ -132,9 +135,26 @@ class OrderIn(BaseModel):
 
 @router.put("/{kind}/order", dependencies=[*auth, rate_limit("catalog-edit", 60)])
 async def reorder(kind: str, b: OrderIn):
-    """Set the exact order of the titles shown (an empty list returns the section to the automatic popularity order)."""
+    """Reorder selected titles only; an empty list clears the section."""
     kind = _kind(kind)
-    await catalog.save_discover(lambda cur: cur["order"].__setitem__(kind, list(b.ids)))
+    def edit(cur: dict):
+        if b.ids and (len(set(b.ids)) != len(b.ids) or set(b.ids) != set(cur["order"][kind])):
+            raise HTTPException(400, "Reorder must contain the current selected titles")
+        cur["order"][kind] = list(b.ids)
+    await catalog.save_discover(edit)
+    return {"ok": True}
+
+
+@router.post("/clear", dependencies=[*auth, rate_limit("catalog-edit", 60)])
+async def clear(b: RefreshIn):
+    """Clear selected titles and featured entries, preserving saved playback source records."""
+    kinds = cc.KINDS if b.kind == "all" else (b.kind,)
+    def edit(cur: dict):
+        for kind in kinds:
+            cur["order"][kind] = []
+            cur["excluded"][kind] = []
+        cur["featured"] = [f for f in cur["featured"] if f["kind"] not in kinds]
+    await catalog.save_discover(edit)
     return {"ok": True}
 
 
