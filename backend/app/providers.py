@@ -9,12 +9,14 @@ from dataclasses import dataclass, asdict, field
 from urllib.parse import parse_qs, urlsplit
 
 from .config import settings
+from .external_embed import is_allowed
 from .ssrf import UnsafeURL, safe_request, validate_url
 
 PROVIDERS = {
     "mp4": "Direct MP4",
     "webm": "WebM",
     "mkv": "Direct MKV",
+    "external_embed": "Authorized external player",
     "hls": "HLS (.m3u8)",
     "dash": "MPEG-DASH (.mpd)",
     "savefiles": "SaveFiles",
@@ -94,6 +96,8 @@ def detect_provider(url: str) -> str | None:
     for ext, (prov, _) in EXT_MAP.items():
         if path.endswith(ext):
             return prov
+    if is_allowed(url):
+        return "external_embed"
     return None
 
 
@@ -282,6 +286,10 @@ async def resolve(url: str, enabled: dict[str, bool]) -> Playback:
         meta = await _oembed("https://vimeo.com/api/oembed.json", url)
         return Playback("vimeo", "embed", f"https://player.vimeo.com/video/{vid}?playsinline=1",
                         url, meta.get("title", "Vimeo video"), meta.get("thumbnail_url", ""), float(meta.get("duration") or 0))
+
+    if provider == "external_embed":
+        check("external_embed")
+        return Playback("external_embed", "embed", url, url, "External player · " + _host(url))
 
     # Direct / adaptive streams: probe the link (headers + first KB only).
     prov, kind, final = await _probe(url)

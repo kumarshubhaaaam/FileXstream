@@ -215,3 +215,7 @@ Upload the resulting MP4 to your own authorized media host and use its HTTPS
 URL. The tool uses the first video and optional first audio track; it does not
 preserve multiple audio tracks or subtitles. No new server proxy or runtime
 transcoding is enabled.
+
+## Authorized external player embeds
+
+For player pages you operate or have explicit permission to embed, set `EXTERNAL_EMBED_ORIGINS` in `.env` to the approved exact HTTPS origins (for example `https://player.example.com`). Empty disables this new provider. Restart/recreate the app to apply the origin and browser security policy. The admin Providers page can disable External player playback. Paste an official embed URL in the existing home screen. The original query string stays intact; no media is fetched by the backend. Existing direct media and built-in providers remain unchanged. The embedded page uses its own controls and a restricted iframe; popups, top navigation and downloads are not delegated. Playback and fullscreen depend on the provider, WebView, permissions and supported codecs. Cross-origin iframe loading cannot reliably confirm video playback or read playback position. If the provider blocks framing, obtain an official permitted embed URL; this feature does not override frame policies. A resolved embed can consume an existing playback credit even if the external player later fails. Only use trusted origins serving age-appropriate, authorized content.

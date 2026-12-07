@@ -25,7 +25,7 @@ export function isUrl(s: string): boolean {
 }
 
 export const PROVIDER_LABEL: Record<string, string> = {
-  mp4: "MP4", webm: "WebM", mkv: "MKV", hls: "HLS", dash: "DASH", savefiles: "SaveFiles", mega: "Mega", youtube: "YouTube", vimeo: "Vimeo", hdplay4u: "HDPlay4u", movie: "Movie", tv: "Series",
+  mp4: "MP4", webm: "WebM", mkv: "MKV", external_embed: "External", hls: "HLS", dash: "DASH", savefiles: "SaveFiles", mega: "Mega", youtube: "YouTube", vimeo: "Vimeo", hdplay4u: "HDPlay4u", movie: "Movie", tv: "Series",
 };
 
 /** "3h 12m" until a unix timestamp (seconds). */

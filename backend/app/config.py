@@ -93,6 +93,9 @@ class Settings:
     omdb_api_key: str = _clean(os.getenv("OMDB_API_KEY", ""))
     omdb_api_base: str = (_clean(os.getenv("OMDB_API_BASE", "")) or "https://www.omdbapi.com").rstrip("/")
 
+    # Approved third-party embed origins (empty by default).
+    external_embed_origins: list[str] = field(default_factory=lambda: _list("EXTERNAL_EMBED_ORIGINS"))
+
     # Mega: the browser streams + decrypts directly from Mega (fast, no server bandwidth). This server-side relay is only
     # a fallback for clients without service workers (e.g. iOS Telegram). Set MEGA_PROXY=false to turn it off.
     mega_proxy: bool = _bool("MEGA_PROXY", True)

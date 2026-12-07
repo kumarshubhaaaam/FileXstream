@@ -409,7 +409,11 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
           <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{queueLabel ? `${queueLabel} · ` : ""}{PROVIDER_LABEL[pb.provider]} player</div></div>
           <button className="p-btn" onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"}>{fs ? <Minimize size={22} strokeWidth={1.75} /> : <Maximize size={22} strokeWidth={1.75} />}</button>
         </div>
-        <div className="stage"><iframe src={pb.src} title={title} allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" /></div>
+        <div className="stage"><iframe key={attempt} src={pb.src} title={title} sandbox={pb.provider === "external_embed" ? "allow-scripts allow-same-origin allow-presentation" : undefined} allow={pb.provider === "external_embed" ? "autoplay; fullscreen; picture-in-picture" : "autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write"} allowFullScreen referrerPolicy={pb.provider === "external_embed" ? "no-referrer" : "strict-origin-when-cross-origin"} /></div>
+        {pb.provider === "external_embed" && <div className="p-below">
+          <div className="meta">If the player stays blank, the source may prohibit embedding, the link may have expired, or Telegram may not support its media format. Request a fresh, authorized embed link.</div>
+          <div className="p-actions"><button className="btn ghost sm" onClick={() => setAttempt((n) => n + 1)}><RotateCcw size={16} />Reload player</button></div>
+        </div>}
         {below}
         {sheet === "report" && <ReportSheet onClose={() => setSheet(null)} onPick={(r) => { onReport(r); setSheet(null); }} />}
       </div>

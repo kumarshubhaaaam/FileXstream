@@ -19,8 +19,9 @@ log = logging.getLogger("filexstrem")
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 from . import hdplay4u as _hd
+from .external_embed import allowed_origins
 
-_FRAMES = " ".join(["https://www.youtube-nocookie.com", "https://player.vimeo.com", *_hd.embed_origins()])  # + the configured HDPlay4u embed host(s)
+_FRAMES = " ".join(["https://www.youtube-nocookie.com", "https://player.vimeo.com", *_hd.embed_origins(), *allowed_origins()])  # + the configured HDPlay4u embed host(s)
 
 CSP = "; ".join([
     "default-src 'self'",
@@ -37,7 +38,7 @@ CSP = "; ".join([
 ])
 
 # The YouTube / Vimeo embeds need fullscreen (and autoplay / PiP) delegated to them, or their own fullscreen button does nothing.
-_EMBEDS = " ".join(f'"{o}"' for o in ["https://www.youtube-nocookie.com", "https://player.vimeo.com", *_hd.embed_origins()])
+_EMBEDS = " ".join(f'"{o}"' for o in ["https://www.youtube-nocookie.com", "https://player.vimeo.com", *_hd.embed_origins(), *allowed_origins()])
 PERMISSIONS_POLICY = ", ".join(f"{f}=(self {_EMBEDS})" for f in ("autoplay", "fullscreen", "picture-in-picture"))
 
 
