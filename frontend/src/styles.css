@@ -117,7 +117,7 @@ img { display: block; max-width: 100%; }
 .link-btn { font-size: 13px; color: var(--text-2); font-weight: 500; }
 
 /* ---------- cards */
-.rail { display: flex; gap: 12px; overflow-x: auto; margin: 0 -20px; padding: 0 20px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.rail { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; margin: 0 -20px; padding: 0 20px; scroll-snap-type: x proximity; scrollbar-width: none; }
 .rail::-webkit-scrollbar { display: none; }
 .card { width: 236px; flex: none; scroll-snap-align: start; text-align: left; transition: transform 0.15s; }
 .card:active { transform: scale(0.98); }

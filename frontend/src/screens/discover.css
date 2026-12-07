@@ -26,7 +26,7 @@
 .home .section { margin-top: 28px; }
 .home .section-head { margin-bottom: 12px; }
 .home .notice { margin-bottom: 16px; }
-.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 12px; }
+.pgrid { align-items: start; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 12px; }
 .pgrid .pcard { width: auto; }
 
 /* ---- featured */
