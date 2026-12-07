@@ -60,3 +60,16 @@ export function ErrorBox({ text, onRetry, action = "Try again" }: { text: string
     </div>
   );
 }
+
+/** Friendly "not available" message, used inline (title page) and in a sheet (when playback fails). */
+export function Sorry({ name, compact }: { name?: string; compact?: boolean }) {
+  return (
+    <div className={`sorry${compact ? " compact" : ""}`} role="status">
+      <div className="sorry-ic"><Clapperboard size={compact ? 18 : 22} strokeWidth={1.5} /></div>
+      <div>
+        <div className="sorry-t">Sorry, this isn't available right now</div>
+        <p className="sorry-s">{name ? <b>{name}</b> : "This title"} can't be played at the moment. We're working hard to bring it to you, please check back soon.</p>
+      </div>
+    </div>
+  );
+}

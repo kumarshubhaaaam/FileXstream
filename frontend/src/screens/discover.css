@@ -83,3 +83,13 @@
 .ep-state { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font-weight: 500; }
 @media (max-width: 380px) { .ep-th { width: 108px; } }
 @media (min-width: 700px) { .pcard { width: 136px; } .ti-poster { width: 128px; } }
+
+/* ---- "not available" message */
+.sorry { display: flex; gap: 14px; align-items: flex-start; padding: 16px; margin-top: 14px; border-radius: var(--r-m); background: var(--surface); border: 1px solid var(--line); }
+.sorry.compact { margin-top: 10px; padding: 12px 14px; }
+.sorry-ic { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); }
+.sorry.compact .sorry-ic { width: 34px; height: 34px; }
+.sorry-t { font-weight: 600; font-size: 15px; letter-spacing: -0.012em; }
+.sorry-s { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2); }
+.sorry-s b { color: var(--text); font-weight: 600; }
+.sheet .sorry { margin-top: 6px; background: var(--surface-2); border-color: transparent; }

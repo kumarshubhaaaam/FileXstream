@@ -1,6 +1,6 @@
 import { Bookmark, Check, ChevronDown, ChevronLeft, Clapperboard, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ErrorBox, LazyImg, Rating } from "../components/media";
+import { ErrorBox, LazyImg, Rating, Sorry } from "../components/media";
 import { Sheet } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { epCode, fmtDate, fmtRuntime, fmtTime, img, kindLabel } from "../lib/format";
@@ -140,7 +140,7 @@ export default function Title({ kind, id, tick, nowUrl, saved, onToggleSave, onP
               <button className="btn" disabled={!main || main.disabled} onClick={() => main?.run()}><Play size={17} strokeWidth={2} fill="currentColor" />{main?.label}</button>
               <button className="btn ghost save" onClick={() => onToggleSave(d)} aria-label={saved ? "Remove from Saved" : "Save"} aria-pressed={saved}><Bookmark size={19} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} /></button>
             </div>
-            {!d.play.available && d.play.reason && <p className="ti-note">{d.play.reason}</p>}
+            {!d.play.available && <Sorry name={d.title} />}
 
             {d.tagline && <p className="ti-tag">{d.tagline}</p>}
             {d.overview && (
@@ -160,7 +160,7 @@ export default function Title({ kind, id, tick, nowUrl, saved, onToggleSave, onP
                 {!serr && !cur && (
                   <div aria-hidden>{[0, 1, 2].map((i) => <div className="ep-row" key={i}><div className="ep-th skel" /><div className="ep-body"><div className="skel" style={{ height: 12, width: "80%" }} /><div className="skel" style={{ height: 10, width: "45%", marginTop: 9 }} /></div></div>)}</div>
                 )}
-                {cur && !cur.available && <p className="ti-note">{cur.reason}</p>}
+                {cur && !cur.available && <Sorry name={d?.title} compact />}
                 {cur && cur.episodes.length === 0 && <p className="ti-note">No episodes are listed for this season yet.</p>}
                 {cur && cur.episodes.map((e) => {
                   const pct = e.duration > 0 && e.position > 0 ? Math.min(100, (e.position / e.duration) * 100) : 0;

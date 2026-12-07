@@ -16,6 +16,7 @@ import { HistoryScreen, SavedScreen } from "./screens/Lists";
 import Playlist from "./screens/Playlist";
 import Profile from "./screens/Profile";
 import Title from "./screens/Title";
+import { Sorry } from "./components/media";
 
 type Tab = "home" | "history" | "saved" | "profile";
 const TABS: { id: Tab; label: string; icon: typeof HomeIcon }[] = [
@@ -53,6 +54,7 @@ export default function App() {
   const [epq, setEpq] = useState<EpisodeQueue | null>(null);             // episodes around the one playing (Next / Previous)
   const [tick, setTick] = useState(0);                                   // bumps when the player closes: progress is re-read
   const gateMeta = useRef<PlayMeta | undefined>(undefined);
+  const [sorry, setSorry] = useState<string | null>(null);              // title that could not be played (friendly message)
   const [gate, setGate] = useState<string | null>(null); // link waiting for an ad ("" = opened from the banner)
   const [unlocking, setUnlocking] = useState(false);
   const [adStatus, setAdStatus] = useState<AdStatus | null>(null); // ads left today (rotation cap)
@@ -157,6 +159,7 @@ export default function App() {
     } catch (e) {
       tg.haptic("error");
       if (e instanceof ApiError && e.code === "ad_required") { setCredits(0); gateMeta.current = meta; setGate(url); }
+      else if (meta && e instanceof ApiError && ![401, 429].includes(e.status)) setSorry(meta.title.split(" · ")[0]); // a title / episode from the Movies & Series pages
       else toast(e instanceof ApiError ? e.message : "Something went wrong");
     } finally { setBusy(false); }
   }, [toast, openFolderItem]);
@@ -239,7 +242,7 @@ export default function App() {
       catch (e) { toast(e instanceof ApiError ? e.message : "Couldn't load the next season"); return; }
       finally { setBusy(false); }
     }
-    if (!target || !target.playable) return toast(target && !target.aired ? "That episode hasn't aired yet" : "That episode isn't available");
+    if (!target || !target.playable) { if (target && !target.aired) toast("That episode hasn't aired yet"); else setSorry(q.seriesTitle); return; }
     setEpq(q);
     await stream(target.url, false, { title: `${q.seriesTitle} · ${epCode(q.season, target.number)}${target.name ? ` · ${target.name}` : ""}`,
       thumbnail: img(configRef.current?.discover?.img_base ?? "", target.still, "w300") });
@@ -293,6 +296,12 @@ export default function App() {
         ))}
       </nav>
 
+      {sorry !== null && (
+        <Sheet title="Not available" onClose={() => setSorry(null)}>
+          <Sorry name={sorry} />
+          <button className="btn block" style={{ marginTop: 14 }} onClick={() => setSorry(null)}>OK</button>
+        </Sheet>
+      )}
       {browse && <Browse kind={browse} base={config?.discover?.img_base ?? ""} onOpen={openCard} onClose={() => setBrowse(null)} />}
       {title && (
         <Title key={`${title.kind}${title.id}`} kind={title.kind} id={title.id} tick={tick} nowUrl={playback?.source_url} saved={titleSaved(title.kind, title.id)}
