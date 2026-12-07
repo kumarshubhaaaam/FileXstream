@@ -29,7 +29,7 @@ const TABS: { id: Tab; label: string; icon: typeof HomeIcon }[] = [
 function applyTheme(pref: Prefs["theme"]) {
   const mode = pref === "auto" ? tg.colorScheme : pref;
   document.documentElement.dataset.theme = mode;
-  tg.setChrome(mode === "dark" ? "#0c0c0e" : "#f5f5f7");
+  tg.setChrome(mode === "dark" ? "#08080b" : "#f5f5f7");
 }
 
 export default function App() {

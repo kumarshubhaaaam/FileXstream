@@ -1,4 +1,4 @@
-import { ClipboardPaste, Link2, Lock, Play } from "lucide-react";
+import { ClipboardPaste, Link2, Lock, Play, ChevronRight, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import Logo from "../components/Logo";
 import { ErrorBox, LazyImg, PosterCard, PosterSkeletons, Rating } from "../components/media";
@@ -56,27 +56,27 @@ function Rail({ title, kind, items, base, total, onOpenTitle, onSeeAll }: {
 }) {
   return (
     <section className="section">
-      <div className="section-head"><h2 className="h-section">{title}</h2>{total > items.length || items.length > 6 ? <button className="link-btn" onClick={() => onSeeAll(kind)}>See all</button> : null}</div>
+      <div className="section-head"><h2 className="h-section">{title} <span className="rail-count">{total}</span></h2>{total > items.length || items.length > 6 ? <button className="link-btn" onClick={() => onSeeAll(kind)}>See all <ChevronRight size={14}/></button> : null}</div>
       <div className="rail">{items.map((c) => <PosterCard key={c.id} c={c} base={base} onOpen={onOpenTitle} />)}</div>
     </section>
   );
 }
 
 function Featured({ items, base, onOpen }: { items: FeaturedCard[]; base: string; onOpen: Props["onOpenTitle"] }) {
-  return (
-    <section className="section">
-      <div className="section-head"><h2 className="h-section">Featured</h2></div>
-      <div className="rail">
-        {items.map((f) => (
-          <button className="feat-card" key={`${f.kind}${f.id}`} onClick={() => onOpen(f)}>
-            <div className="feat-img"><LazyImg src={img(base, f.backdrop || f.poster, f.backdrop ? "w780" : "w500")} alt="" /></div>
-            <div className="t trunc">{f.title}</div>
-            <div className="meta">{kindLabel(f.kind)}{f.year ? ` · ${f.year}` : ""}<Rating value={f.rating} src={f.rating_src} /></div>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
+  const [selected, setSelected] = useState(0);
+  const f = items[selected % items.length];
+  if (!f) return null;
+  return <section className="spotlight" aria-label="Featured titles">
+    <div className="spotlight-art"><LazyImg key={`${f.kind}:${f.id}`} src={img(base, f.backdrop || f.poster, f.backdrop ? "w1280" : "w500")} alt="" /></div>
+    <div className="spotlight-content">
+      <div className="spotlight-kicker"><span>Featured {kindLabel(f.kind)}</span><Rating value={f.rating} src={f.rating_src} /></div>
+      <h1>{f.title}</h1>
+      <div className="spotlight-meta">{[f.year || "", kindLabel(f.kind)].filter(Boolean).join(" · ")}</div>
+      {f.overview && <p>{f.overview}</p>}
+      <button className="spotlight-action" onClick={() => onOpen(f)}><Info size={18} /> View details <ChevronRight size={18}/></button>
+      {items.length > 1 && <div className="spotlight-dots" aria-label="Featured selection">{items.map((item, i) => <button key={`${item.kind}:${item.id}`} aria-label={`Show ${item.title}`} aria-pressed={i === selected % items.length} onClick={() => setSelected(i)} />)}</div>}
+    </div>
+  </section>;
 }
 
 export default function Home({ me, config, credits, unlocking, adStatus, onUnlock, history, catalog, catalogError, onRetryCatalog, initialUrl, busy, onStream, onOpen, onOpenTitle, onSeeAll, goto, toast }: Props) {
@@ -115,7 +115,9 @@ export default function Home({ me, config, credits, unlocking, adStatus, onUnloc
         <div className="notice" key={a.id}><b>{a.title}</b><span className="sub" style={{ fontSize: 14 }}>{a.body}</span></div>
       ))}
 
-      <section className="hero">
+      {catalog && catalog.featured.length > 0 && <Featured items={catalog.featured} base={base} onOpen={onOpenTitle} />}
+
+      <section className="hero link-panel">
         <h1 className="h-hero">Paste a link. Press play.</h1>
         <form className="field" onSubmit={(e) => { e.preventDefault(); go(); }}>
           <Link2 size={18} strokeWidth={1.75} />
@@ -149,8 +151,6 @@ export default function Home({ me, config, credits, unlocking, adStatus, onUnloc
           <div className="rail">{cont.map((v) => <VideoCard key={v.key} v={v} onOpen={onOpen} showProgress />)}</div>
         </section>
       )}
-
-      {catalog && catalog.featured.length > 0 && <Featured items={catalog.featured} base={base} onOpen={onOpenTitle} />}
 
       {loading && (
         <>

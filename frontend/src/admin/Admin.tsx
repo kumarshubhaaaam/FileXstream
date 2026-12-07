@@ -174,7 +174,7 @@ function CatalogView() {
       {!c.configured && <div className="panel"><div className="pad">Set <span className="mono">TMDB_API_KEY</span> (or <span className="mono">TMDB_ACCESS_TOKEN</span>) in the server environment. Until then the Popular sections stay hidden for users.</div></div>}
       {note && <p className="meta" style={{ marginBottom: 12 }} role="status">{note}</p>}
       <div className="panel"><h2>Catalog settings</h2>
-        <div className="pad sub">Catalog build: 2026-12-07.8</div>
+        <div className="pad sub">Catalog build: 2026-12-07.9</div>
         <div className="cell"><div><div className="k">JSON-only movie catalog</div><div className="hint">Only movies selected through a successful JSON import appear in Popular Movies or Featured. Series stay manual.</div></div><span className="pill ok">Active</span></div>
         <div className="cell"><div><div className="k">Clear both sections</div><div className="hint">Remove all selected movies, series and featured titles. Saved playback sources are retained.</div></div>
           <button className="btn danger sm" disabled={!!busy || !c.configured} onClick={() => { if (window.confirm("Clear all movies and series?")) run("clear", () => adminApi.call("POST", "/catalog/clear", { kind: "all" }), "Catalog cleared"); }}>Clear all</button></div>
