@@ -116,9 +116,9 @@ export default function App() {
   const prefsRef = useRef(prefs);
   useEffect(() => { prefsRef.current = prefs; applyTheme(prefs.theme); }, [prefs]);
 
-  // Telegram back button: player -> image viewer -> folder playlist -> home
+  // Playback has its own accessible close button; hide duplicate native Back.
   useEffect(() => {
-    tg.onBack(iosNotice ? () => setIOSNotice(false) : playback ? () => setPlayback(null) : viewer !== null ? () => setViewer(null) : title ? closeTitle : browse ? () => setBrowse(null) : playlist ? () => setPlaylist(null) : null);
+    tg.onBack(iosNotice ? () => setIOSNotice(false) : playback ? null : viewer !== null ? () => setViewer(null) : title ? closeTitle : browse ? () => setBrowse(null) : playlist ? () => setPlaylist(null) : null);
   }, [iosNotice, playback, viewer, playlist, title, browse]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const perAd = config?.ads?.videos_per_ad ?? 0;

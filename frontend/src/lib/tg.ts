@@ -39,18 +39,36 @@ export const tg = {
     }
     return "";
   },
+  get isFullscreen(): boolean {
+    return !!(document.fullscreenElement || (document as any).webkitFullscreenElement || wa()?.isFullscreen);
+  },
+  onFullscreenChange(fn: () => void) {
+    const w = wa();
+    document.addEventListener("fullscreenchange", fn);
+    document.addEventListener("webkitfullscreenchange", fn);
+    try { w?.onEvent?.("fullscreenChanged", fn); w?.onEvent?.("fullscreenFailed", fn); } catch { /* older clients */ }
+    return () => {
+      document.removeEventListener("fullscreenchange", fn);
+      document.removeEventListener("webkitfullscreenchange", fn);
+      try { w?.offEvent?.("fullscreenChanged", fn); w?.offEvent?.("fullscreenFailed", fn); } catch { /* older clients */ }
+    };
+  },
   async enterFullscreen(el: HTMLElement) {
     const w = wa();
-    try { if (w?.requestFullscreen && w.isVersionAtLeast?.("8.0")) w.requestFullscreen(); } catch { /* noop */ }
+    // Prefer browser fullscreen; do not request both modes simultaneously.
     try {
-      if (el.requestFullscreen) await el.requestFullscreen();
-      else if ((el as any).webkitRequestFullscreen) (el as any).webkitRequestFullscreen();
-    } catch { /* noop */ }
+      if (el.requestFullscreen) { await el.requestFullscreen(); return; }
+      if ((el as any).webkitRequestFullscreen) { await (el as any).webkitRequestFullscreen(); return; }
+    } catch { /* fall back to Telegram fullscreen */ }
+    try { if (w?.requestFullscreen && w.isVersionAtLeast?.("8.0")) w.requestFullscreen(); } catch { /* unavailable */ }
   },
   async exitFullscreen() {
     const w = wa();
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if ((document as any).webkitFullscreenElement) await (document as any).webkitExitFullscreen?.();
+    } catch { /* noop */ }
     try { if (w?.isFullscreen) w.exitFullscreen(); } catch { /* noop */ }
-    try { if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* noop */ }
   },
   // Telegram's own lockOrientation() freezes the *current* orientation (portrait), so only the standard API is used.
   async lockLandscape() {
@@ -65,8 +83,9 @@ export const tg = {
     const b = wa()?.BackButton;
     if (!b) return;
     try {
-      b.offClick?.((b as any).__fx);
-      if (fn) { (b as any).__fx = fn; b.onClick(fn); b.show(); } else b.hide();
+      if ((b as any).__fx) b.offClick?.((b as any).__fx);
+      (b as any).__fx = fn;
+      if (fn) { b.onClick(fn); b.show(); } else b.hide();
     } catch { /* noop */ }
   },
   confirm(message: string): Promise<boolean> {

@@ -266,11 +266,18 @@ select.sel { background: var(--surface-2); border: 0; border-radius: var(--r-s);
   .player:not(.fs) .stage { flex: none; width: 100%; aspect-ratio: var(--ar, 1.7778); max-height: 62vh; }
 }
 
-/* Embedded provider (HDPlay4u/YouTube/Vimeo) in fullscreen: no duplicate header and no reserved top strip, so the video
-   uses the whole screen. Telegram's own status bar / Back / minimize / menu icons simply float over the corners
-   (Telegram's Back button already closes the player). */
-.player.embed.fs { padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+/* Keep app-owned controls out of Telegram/system chrome, without cropping video. */
+.player {
+  --player-top: max(env(safe-area-inset-top, 0px), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
+  --player-bottom: max(env(safe-area-inset-bottom, 0px), calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px)));
+  --player-left: max(env(safe-area-inset-left, 0px), calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px)));
+  --player-right: max(env(safe-area-inset-right, 0px), calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px)));
+}
+.player .p-top { padding: calc(var(--player-top) + 10px) calc(var(--player-right) + 10px) 0 calc(var(--player-left) + 10px); }
+.player .p-bottom { padding: 0 calc(var(--player-right) + 14px) calc(var(--player-bottom) + 10px) calc(var(--player-left) + 14px); }
 .player.embed.fs .embed-top { display: none; }
+.player.embed.fs .embed-exit-fs { position: absolute; z-index: 5; bottom: calc(var(--player-bottom) + 12px); right: calc(var(--player-right) + 12px); background: rgba(0,0,0,.65); }
+.player:fullscreen { width: 100%; height: 100%; }
 
 /* iOS playback notice: independent of the player and respects the app theme. */
 .ios-notice-overlay { position: fixed; inset: 0; z-index: 150; background: rgba(0,0,0,.58); display: grid; place-items: center; padding: 24px; }

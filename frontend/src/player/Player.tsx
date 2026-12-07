@@ -267,11 +267,16 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEmbed]);
 
-  // -------- fullscreen state
+  // -------- fullscreen state: browser and Telegram can change independently
   useEffect(() => {
-    const onFs = () => { const on = !!document.fullscreenElement; setFs(on); if (!on) tg.unlockOrientation(); };
-    document.addEventListener("fullscreenchange", onFs);
-    return () => { document.removeEventListener("fullscreenchange", onFs); tg.unlockOrientation(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+    const onFs = () => {
+      const on = tg.isFullscreen;
+      setFs(on);
+      if (!on) tg.unlockOrientation();
+    };
+    const unsubscribe = tg.onFullscreenChange(onFs);
+    onFs();
+    return () => { unsubscribe(); tg.unlockOrientation(); void tg.exitFullscreen(); };
   }, []);
 
   // -------- actions
@@ -279,11 +284,12 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
   const seekBy = (d: number) => { const v = vid.current; if (!v) return; v.currentTime = Math.max(0, Math.min(v.duration || Infinity, v.currentTime + d)); };
   const toggleFs = async () => {
     tg.haptic("light");
-    if (fs) { await tg.exitFullscreen(); setFs(false); return; }
-    const el = root.current!;
+    if (tg.isFullscreen) { await tg.exitFullscreen(); setFs(tg.isFullscreen); return; }
+    const el = root.current;
+    if (!el) return;
     await tg.enterFullscreen(el);
-    setFs(true);
-    if (ar >= 1) tg.lockLandscape(); // wide video: rotate to landscape; portrait video stays as the device is held
+    setFs(tg.isFullscreen);
+    if (tg.isFullscreen && ar >= 1) void tg.lockLandscape(); // wide video: rotate to landscape; portrait video stays as the device is held
   };
   const togglePip = async () => {
     const v: any = vid.current; if (!v) return;
@@ -409,6 +415,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
           <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{queueLabel ? `${queueLabel} · ` : ""}{PROVIDER_LABEL[pb.provider]} player</div></div>
           <button className="p-btn" onClick={toggleFs} aria-label={fs ? "Exit fullscreen" : "Fullscreen"}>{fs ? <Minimize size={22} strokeWidth={1.75} /> : <Maximize size={22} strokeWidth={1.75} />}</button>
         </div>
+        {fs && <button className="p-btn embed-exit-fs" onClick={toggleFs} aria-label="Exit fullscreen"><Minimize size={22} strokeWidth={1.75} /></button>}
         <div className="stage"><iframe key={attempt} src={pb.src} title={title} sandbox={pb.provider === "external_embed" ? "allow-scripts allow-same-origin allow-presentation" : undefined} allow={pb.provider === "external_embed" ? "autoplay; fullscreen; picture-in-picture" : "autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write"} allowFullScreen referrerPolicy={pb.provider === "external_embed" ? "no-referrer" : "strict-origin-when-cross-origin"} /></div>
         {pb.provider === "external_embed" && <div className="p-below">
           <div className="meta">If the player stays blank, the source may prohibit embedding, the link may have expired, or Telegram may not support its media format. Request a fresh, authorized embed link.</div>
@@ -433,7 +440,7 @@ export default function Player({ pb, prefs, saved, onToggleSave, onClose, onProg
         <div className={`p-layer${show && !error ? "" : " hide"}`}>
           <div className="p-top">
             <button className="p-btn" onClick={onClose} aria-label="Close player"><ChevronDown size={26} strokeWidth={1.75} /></button>
-            <div className="meta-block"><div className="t trunc">{title}</div><div className="meta trunc">{queueLabel ? `${queueLabel} · ` : ""}{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{res ? ` · ${res}` : ""}</div></div>
+            <div className="meta-block">{!fs && <><div className="t trunc">{title}</div><div className="meta trunc">{queueLabel ? `${queueLabel} · ` : ""}{PROVIDER_LABEL[pb.provider] ?? pb.provider} · {hostOf(pb.source_url)}{res ? ` · ${res}` : ""}</div></>}</div>
             {tracks.length > 0 && <button className={`p-btn${track >= 0 ? " on" : ""}`} onClick={() => setSheet("subs")} aria-label="Subtitles"><Captions size={22} strokeWidth={1.75} /></button>}
             <button className={`p-btn${fit !== "contain" || zoom > 1 ? " on" : ""}`} onClick={() => setSheet("view")} aria-label="Aspect ratio and zoom"><Ratio size={22} strokeWidth={1.75} /></button>
             <button className="p-btn" onClick={() => setSheet("speed")} aria-label="Playback speed"><Gauge size={22} strokeWidth={1.75} /></button>
