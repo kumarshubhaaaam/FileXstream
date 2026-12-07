@@ -344,11 +344,11 @@ class DiscoverApi(unittest.TestCase):
         self.assertIn("authorized", d["play"]["reason"])
         object.__setattr__(settings, "hdplay4u_embed_movie", "https://hdplay4u.tv/m/{imdb}")
         d = self.title("movie", 1101)
-        self.assertEqual((d["play"]["available"], d["play"]["url"]), (True, "https://hdplay4u.tv/movie/tt0001101"))
+        self.assertEqual((d["play"]["available"], d["play"]["url"]), (True, "https://hdplay4u.tv/watch/tt0001101"))
 
     def test_movie_blocked_or_provider_off(self):
         object.__setattr__(settings, "hdplay4u_embed_movie", "https://hdplay4u.tv/m/{imdb}")
-        run(_store.update_settings({"blocked_keys": [discover.video_key("https://hdplay4u.tv/movie/tt0001101")]}))
+        run(_store.update_settings({"blocked_keys": [discover.video_key("https://hdplay4u.tv/watch/tt0001101")]}))
         self.assertIn("blocked", self.title("movie", 1101)["play"]["reason"])
         run(_store.update_settings({"blocked_keys": [], "providers": {"hdplay4u": False}}))
         _store._cache = None
@@ -357,7 +357,7 @@ class DiscoverApi(unittest.TestCase):
 
     def test_movie_progress_from_history(self):
         object.__setattr__(settings, "hdplay4u_embed_movie", "https://hdplay4u.tv/m/{imdb}")
-        self.hist("https://hdplay4u.tv/movie/tt0001101", position=600, duration=6000)
+        self.hist("https://hdplay4u.tv/watch/tt0001101", position=600, duration=6000)
         p = self.title("movie", 1101)["play"]["progress"]
         self.assertEqual((p["position"], p["duration"], p["finished"], p["started"]), (600, 6000, False, True))
 

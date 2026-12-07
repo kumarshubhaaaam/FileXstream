@@ -179,7 +179,7 @@ def play_url(host: str, kind: str, imdb: str, season: int | None = None, episode
     if not host or not IMDB_ID.match(imdb or "") or not re.fullmatch(r"[a-z0-9.\-]+", host):
         return ""
     if kind == "movie":
-        return f"https://{host}/movie/{imdb}"
+        return f"https://{host}/watch/{imdb}"
     if kind == "tv" and season is not None and episode is not None and 0 <= season <= 999 and 1 <= episode <= 9999:
         return f"https://{host}/series/{imdb}/s-{season:02d}/ep-{episode:02d}"
     return ""

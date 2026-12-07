@@ -86,7 +86,7 @@ class Links(unittest.TestCase):
         self.assertEqual((t.imdb, t.season, t.episode), ("tt0903747", 1, 2))
         self.assertEqual(cc.play_url("hdplay4u.tv", "tv", "tt0903747", 12, 105), "https://hdplay4u.tv/series/tt0903747/s-12/ep-105")
         m = cc.play_url("hdplay4u.tv", "movie", "tt0133093")
-        self.assertEqual(m, "https://hdplay4u.tv/movie/tt0133093")
+        self.assertEqual(m, "https://hdplay4u.tv/watch/tt0133093")
         self.assertEqual(parse_target(m).imdb, "tt0133093")
 
     def test_play_url_refuses_bad_input(self):
