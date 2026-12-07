@@ -6,7 +6,7 @@ import type { MediaCard, CatalogSection } from "../lib/types";
 import "./discover.css";
 
 /** "See all": the complete list of one section, loaded 24 at a time while the user scrolls. */
-export default function Browse({ kind, base, onOpen, onClose }: { kind: CatalogSection; base: string; onOpen: (c: MediaCard) => void; onClose: () => void }) {
+export default function Browse({ kind, base, onOpen, onClose, sections, onSection }: { kind: CatalogSection; base: string; onOpen: (c: MediaCard) => void; onClose: () => void; sections: CatalogSection[]; onSection: (s: CatalogSection) => void }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("default");
   const [items, setItems] = useState<MediaCard[]>([]);
@@ -56,6 +56,7 @@ export default function Browse({ kind, base, onOpen, onClose }: { kind: CatalogS
           <button className="icon-btn" onClick={onClose} aria-label="Back"><ChevronLeft size={24} strokeWidth={1.75} /></button>
           <h1 className="h-title">{name}</h1>
         </div>
+        <div className="cinema-browse-tabs" aria-label="Catalog sections">{sections.map(s => <button key={s} aria-pressed={s === kind} onClick={() => onSection(s)}>{s === "movie" ? "Movies" : s === "tv" ? "TV Series" : "Upcoming"}</button>)}</div>
         <div className="catalog-tools">
           <div className="field"><Search size={18} /><input aria-label="Search this catalog" placeholder="Search titles or year" value={query} onChange={e => setQuery(e.target.value)} />{query && <button className="icon-btn" aria-label="Clear search" onClick={() => setQuery("")}><X size={18} /></button>}</div>
           <div className="catalog-sort"><label htmlFor="catalog-order">Sort by</label><select id="catalog-order" value={sort} onChange={e => setSort(e.target.value)}><option value="default">Catalog order</option><option value="rating">Highest rating</option><option value="year">Newest year</option><option value="title">Title A–Z</option></select></div>

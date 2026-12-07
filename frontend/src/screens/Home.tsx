@@ -1,6 +1,5 @@
-import { ClipboardPaste, Link2, Lock, Play, ChevronRight, Info } from "lucide-react";
-import { useMemo, useState } from "react";
-import Logo from "../components/Logo";
+import { ClipboardPaste, Link2, Lock, Play, ChevronRight, ChevronLeft, Info } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { ErrorBox, LazyImg, PosterCard, PosterSkeletons, Rating } from "../components/media";
 import { SkeletonRail, VideoCard } from "../components/ui";
 import { fmtWait, img, isUrl, kindLabel } from "../lib/format";
@@ -54,10 +53,14 @@ function Rail({ title, kind, items, base, total, onOpenTitle, onSeeAll }: {
   title: string; kind: CatalogSection; items: MediaCard[]; base: string; total: number;
   onOpenTitle: Props["onOpenTitle"]; onSeeAll: Props["onSeeAll"];
 }) {
+  const railRef = useRef<HTMLDivElement>(null);
+  const step = (direction: number) => { const rail = railRef.current; if (rail) rail.scrollBy({left: direction * rail.clientWidth * .85, behavior: "smooth"}); };
+  const description = kind === "movie" ? "Explore your selected films" : kind === "upcoming" ? "Discover what is coming next" : "Explore your selected television series";
   return (
-    <section className="section">
-      <div className="section-head"><h2 className="h-section">{title} <span className="rail-count">{total}</span></h2>{total > items.length || items.length > 6 ? <button className="link-btn" onClick={() => onSeeAll(kind)}>See all <ChevronRight size={14}/></button> : null}</div>
-      <div className="rail">{items.map((c) => <PosterCard key={c.id} c={c} base={base} onOpen={onOpenTitle} />)}</div>
+    <section className="section cinema-rail">
+      <div className="section-head"><div><h2 className="h-section">{title} <span className="rail-count">{total}</span></h2><p className="rail-description">{description}</p></div><button className="link-btn" onClick={() => onSeeAll(kind)}>See all <ChevronRight size={14}/></button></div>
+      <div className="rail" ref={railRef}>{items.map((c) => <PosterCard key={c.id} c={c} base={base} onOpen={onOpenTitle} />)}</div>
+      <div className="rail-arrows"><button onClick={() => step(-1)} aria-label={`Previous ${title}`}><ChevronLeft size={21}/></button><button onClick={() => step(1)} aria-label={`Next ${title}`}><ChevronRight size={21}/></button></div>
     </section>
   );
 }
@@ -73,13 +76,13 @@ function Featured({ items, base, onOpen }: { items: FeaturedCard[]; base: string
       <h1>{f.title}</h1>
       <div className="spotlight-meta">{[f.year || "", kindLabel(f.kind)].filter(Boolean).join(" · ")}</div>
       {f.overview && <p>{f.overview}</p>}
-      <button className="spotlight-action" onClick={() => onOpen(f)}><Info size={18} /> View details <ChevronRight size={18}/></button>
+      <div className="spotlight-actions"><button className="spotlight-action" onClick={() => onOpen(f)}><Info size={18}/> View details <ChevronRight size={18}/></button></div>
       {items.length > 1 && <div className="spotlight-dots" aria-label="Featured selection">{items.map((item, i) => <button key={`${item.kind}:${item.id}`} aria-label={`Show ${item.title}`} aria-pressed={i === selected % items.length} onClick={() => setSelected(i)} />)}</div>}
     </div>
   </section>;
 }
 
-export default function Home({ me, config, credits, unlocking, adStatus, onUnlock, history, catalog, catalogError, onRetryCatalog, initialUrl, busy, onStream, onOpen, onOpenTitle, onSeeAll, goto, toast }: Props) {
+export default function Home({ config, credits, unlocking, adStatus, onUnlock, history, catalog, catalogError, onRetryCatalog, initialUrl, busy, onStream, onOpen, onOpenTitle, onSeeAll, goto, toast }: Props) {
   const [url, setUrl] = useState(initialUrl);
   const cont = useMemo(() => continueList(history), [history]);
   const base = config?.discover?.img_base ?? "";
@@ -106,18 +109,31 @@ export default function Home({ me, config, credits, unlocking, adStatus, onUnloc
 
   return (
     <div className="screen home">
-      <div className="topbar">
-        <div className="wordmark"><Logo size={40} />File XStream</div>
-        <button onClick={() => goto("profile")} aria-label="Profile"><Avatar me={me} /></button>
-      </div>
+      {catalog && catalog.featured.length > 0 && <Featured items={catalog.featured} base={base} onOpen={onOpenTitle} />}
 
       {config?.announcements.map((a) => (
         <div className="notice" key={a.id}><b>{a.title}</b><span className="sub" style={{ fontSize: 14 }}>{a.body}</span></div>
       ))}
 
-      {catalog && catalog.featured.length > 0 && <Featured items={catalog.featured} base={base} onOpen={onOpenTitle} />}
+      {history === null ? (
+        <section className="section"><div className="section-head"><h2 className="h-section">Continue Watching</h2></div><SkeletonRail /></section>
+      ) : cont.length > 0 && (
+        <section className="section">
+          <div className="section-head"><h2 className="h-section">Continue Watching</h2><button className="link-btn" onClick={() => goto("history")}>History</button></div>
+          <div className="rail">{cont.map((v) => <VideoCard key={v.key} v={v} onOpen={onOpen} showProgress />)}</div>
+        </section>
+      )}
 
-      <section className="hero link-panel">
+      {loading && (
+        <>
+          {wantMovies && <section className="section"><div className="section-head"><h2 className="h-section">Popular Movies</h2></div><PosterSkeletons /></section>}
+          {wantSeries && <section className="section"><div className="section-head"><h2 className="h-section">Popular Series</h2></div><PosterSkeletons /></section>}
+        </>
+      )}
+      {movies && movies.items.length > 0 && <Rail title="Popular Movies" kind="movie" items={movies.items} total={movies.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
+      {upcoming && upcoming.items.length > 0 && <Rail title="Upcoming Movies" kind="upcoming" items={upcoming.items} total={upcoming.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
+      {series && series.items.length > 0 && <Rail title="Popular Series" kind="tv" items={series.items} total={series.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
+      <section className="hero link-panel" id="open-media-link">
         <h1 className="h-hero">Paste a link. Press play.</h1>
         <form className="field" onSubmit={(e) => { e.preventDefault(); go(); }}>
           <Link2 size={18} strokeWidth={1.75} />
@@ -143,24 +159,6 @@ export default function Home({ me, config, credits, unlocking, adStatus, onUnloc
         </button>
       </section>
 
-      {history === null ? (
-        <section className="section"><div className="section-head"><h2 className="h-section">Continue Watching</h2></div><SkeletonRail /></section>
-      ) : cont.length > 0 && (
-        <section className="section">
-          <div className="section-head"><h2 className="h-section">Continue Watching</h2><button className="link-btn" onClick={() => goto("history")}>History</button></div>
-          <div className="rail">{cont.map((v) => <VideoCard key={v.key} v={v} onOpen={onOpen} showProgress />)}</div>
-        </section>
-      )}
-
-      {loading && (
-        <>
-          {wantMovies && <section className="section"><div className="section-head"><h2 className="h-section">Popular Movies</h2></div><PosterSkeletons /></section>}
-          {wantSeries && <section className="section"><div className="section-head"><h2 className="h-section">Popular Series</h2></div><PosterSkeletons /></section>}
-        </>
-      )}
-      {movies && movies.items.length > 0 && <Rail title="Popular Movies" kind="movie" items={movies.items} total={movies.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
-      {upcoming && upcoming.items.length > 0 && <Rail title="Upcoming Movies" kind="upcoming" items={upcoming.items} total={upcoming.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
-      {series && series.items.length > 0 && <Rail title="Popular Series" kind="tv" items={series.items} total={series.total} base={base} onOpenTitle={onOpenTitle} onSeeAll={onSeeAll} />}
       {nothing && failed && (wantMovies || wantSeries) && <section className="section"><ErrorBox text={catalogError || catalog?.error || "Movies and series couldn't be loaded."} onRetry={onRetryCatalog} /></section>}
     </div>
   );

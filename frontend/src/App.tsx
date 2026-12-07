@@ -1,4 +1,5 @@
-import { Bookmark, History, Lock, Home as HomeIcon, User, Wrench } from "lucide-react";
+import { Lock, Wrench } from "lucide-react";
+import { CinemaHeader, CinemaDock, CinemaFooter } from "./components/CinemaShell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Logo from "./components/Logo";
 import { Sheet } from "./components/ui";
@@ -19,12 +20,6 @@ import Title from "./screens/Title";
 import { Sorry } from "./components/media";
 
 type Tab = "home" | "history" | "saved" | "profile";
-const TABS: { id: Tab; label: string; icon: typeof HomeIcon }[] = [
-  { id: "home", label: "Home", icon: HomeIcon },
-  { id: "history", label: "History", icon: History },
-  { id: "saved", label: "Saved", icon: Bookmark },
-  { id: "profile", label: "Profile", icon: User },
-];
 
 function applyTheme(pref: Prefs["theme"]) {
   const mode = pref === "auto" ? tg.colorScheme : pref;
@@ -274,27 +269,34 @@ export default function App() {
     try { await api.clearHistory(); setHistory([]); toast("History cleared"); } catch { toast("Couldn't clear history"); }
   };
 
+  const scrollRef = useRef<HTMLElement>(null);
+  const linkRequested = useRef(false);
+  const top = () => scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  const selectTab = (next: Tab) => { tg.haptic("select"); setTab(next); if (next === tab) top(); };
+  const openBrowse = (section: CatalogSection) => { tg.haptic("light"); setBrowse(section); };
+  const openSearch = () => openBrowse(config?.discover?.movies ? "movie" : "tv");
+  const openLink = () => { if (tab === "home") document.getElementById("open-media-link")?.scrollIntoView({ behavior: "smooth", block: "center" }); else { linkRequested.current = true; setTab("home"); } };
+  useEffect(() => { if (tab === "home" && linkRequested.current) { linkRequested.current = false; document.getElementById("open-media-link")?.scrollIntoView({ block: "center" }); } }, [tab]);
+  useEffect(() => { const handle = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && (config?.discover?.movies || config?.discover?.series) && !playback && !title && !viewer && !playlist) { e.preventDefault(); setBrowse(config?.discover?.movies ? "movie" : "tv"); } }; window.addEventListener("keydown", handle); return () => window.removeEventListener("keydown", handle); }, [config, playback, title, viewer, playlist]);
+  const shell = { tab, me, movies: !!config?.discover?.movies, series: !!config?.discover?.series, onTab: selectTab, onBrowse: openBrowse, onSearch: openSearch, onLink: openLink, onTop: top };
+
   if (fatal) return <div className="center-screen"><div><div className="wordmark" style={{ justifyContent: "center", marginBottom: 14 }}><Logo size={48} />File XStream</div><p className="sub">{fatal}</p></div></div>;
   if (config?.maintenance) return <div className="center-screen"><div><Wrench size={28} strokeWidth={1.5} style={{ margin: "0 auto 14px", color: "var(--text-2)" }} /><h1 className="h-title" style={{ marginBottom: 8 }}>Under maintenance</h1><p className="sub">{config.maintenance_message}</p></div></div>;
 
   return (
-    <div className="app">
-      <main className="scroll" key={tab}>
+    <div className="app cinema-app">
+      <CinemaHeader {...shell} />
+      <main className={`scroll cinema-scroll ${tab === "home" ? "cinema-home-scroll" : ""}`} key={tab} ref={scrollRef}>
         {tab === "home" && <Home me={me} config={config} credits={credits} unlocking={unlocking} adStatus={adStatus} onUnlock={unlock} history={history} catalog={catalog} catalogError={catalogError} onRetryCatalog={loadCatalog} initialUrl={initialUrl} busy={busy} onStream={(u) => stream(u)} onOpen={openItem} onOpenTitle={openCard} onSeeAll={setBrowse} goto={setTab} toast={toast} />}
         {tab === "history" && <HistoryScreen items={history} onOpen={openItem} onClear={clearHistory}
           onRemove={async (v) => { setHistory((h) => (h ?? []).filter((x) => x.key !== v.key)); api.removeHistory(v.key).catch(() => {}); }} />}
         {tab === "saved" && <SavedScreen items={saved} onOpen={openItem}
           onRemove={async (v) => { setSaved((s) => (s ?? []).filter((x) => x.key !== v.key)); api.unsave(v.key).catch(() => {}); toast("Removed from Saved"); }} />}
         {tab === "profile" && <Profile me={me} prefs={prefs} onChange={changePrefs} onClearHistory={clearHistory} />}
+        <CinemaFooter {...shell}/>
       </main>
+      <CinemaDock {...shell}/>
 
-      <nav className="tabbar" aria-label="Main">
-        {TABS.map(({ id, label, icon: I }) => (
-          <button key={id} className="tab" aria-current={tab === id ? "page" : undefined} onClick={() => { tg.haptic("select"); setTab(id); }}>
-            <I size={22} strokeWidth={tab === id ? 2 : 1.6} />{label}
-          </button>
-        ))}
-      </nav>
 
       {sorry !== null && (
         <Sheet title="Not available" onClose={() => setSorry(null)}>
@@ -302,7 +304,7 @@ export default function App() {
           <button className="btn block" style={{ marginTop: 14 }} onClick={() => setSorry(null)}>OK</button>
         </Sheet>
       )}
-      {browse && <Browse kind={browse} base={config?.discover?.img_base ?? ""} onOpen={openCard} onClose={() => setBrowse(null)} />}
+      {browse && <Browse key={browse} kind={browse} base={config?.discover?.img_base ?? ""} onOpen={openCard} onClose={() => setBrowse(null)} sections={([...(shell.movies ? ["movie", "upcoming"] : []), ...(shell.series ? ["tv"] : [])] as CatalogSection[])} onSection={setBrowse} />}
       {title && (
         <Title key={`${title.kind}${title.id}`} kind={title.kind} id={title.id} tick={tick} nowUrl={playback?.source_url} saved={titleSaved(title.kind, title.id)}
           onToggleSave={toggleTitleSave} onPlay={playFromTitle} onClose={closeTitle} />
