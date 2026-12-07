@@ -11,7 +11,7 @@ services:
     depends_on:
       - mongo
     ports:
-      - "8000:8000"   # put Caddy/nginx with HTTPS in front (see README)
+      - "127.0.0.1:8000:8000"   # put Caddy/nginx with HTTPS in front (see README)
 
   mongo:
     image: mongo:7
