@@ -288,12 +288,18 @@ async def import_movie_sources(b: BulkMovieSourcesIn):
         validated.append((tid, mode, url))
     if errors:
         raise HTTPException(422, ' '.join(errors[:10]))
-    # Validate movie metadata before writes; unavailable IDs never enter the catalog.
-    for tid, _, _ in validated:
+    # Missing optional fields are allowed; unavailable IDs do not abort valid entries.
+    ready, failed, partial = [], [], []
+    for tid, mode, url in validated:
         try:
-            await catalog.detail("movie", tid)
-        except cc.CatalogError:
-            raise HTTPException(422, f"{tid}: movie metadata is unavailable. Check the TMDB movie ID and retry.")
+            d = await catalog.detail("movie", tid)
+        except cc.CatalogError as e:
+            failed.append({"id": tid, "reason": e.message})
+            continue
+        if not d.get("poster") or not d.get("overview") or d.get("rating") is None or not d.get("date"):
+            partial.append(tid)
+        ready.append((tid, mode, url))
+    validated = ready
     current = cc.json_catalog_settings((await get_settings(fresh=True)).get("discover"))
     if len(set(current["json_movie_ids"]) | {tid for tid, _, _ in validated}) > cc.MAX_CURATED:
         raise HTTPException(422, f"Catalog limit {cc.MAX_CURATED} reached. Clear the movie section before a fresh import.")
@@ -317,4 +323,4 @@ async def import_movie_sources(b: BulkMovieSourcesIn):
             cur["excluded"]["movie"] = [i for i in cur["excluded"]["movie"] if i not in selected]
             cur["movies_enabled"] = True
         await catalog.save_discover(edit)
-    return {'saved': saved, 'skipped': skipped, 'selected': selected}
+    return {'saved': saved, 'skipped': skipped, 'selected': selected, **({'metadata_failed': failed} if failed else {}), **({'partial_metadata': partial} if partial else {})}

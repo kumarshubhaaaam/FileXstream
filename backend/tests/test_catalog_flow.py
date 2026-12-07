@@ -46,6 +46,8 @@ def _detail(kind, tid):
     else:
         d.update(first_air_date="2020-05-01", external_ids={"imdb_id": f"tt{tid:07d}"}, number_of_seasons=2, number_of_episodes=5, episode_run_time=[40],
                  seasons=[{"season_number": 1, "episode_count": 2}, {"season_number": 2, "episode_count": 3}])
+    if kind == "movie":
+        d.update(MODE.get("movie_overrides", {}).get(tid, {}))
     return d
 
 
@@ -227,11 +229,41 @@ class Flow(unittest.TestCase):
         self.assertEqual([x["id"] for x in h["movies"]["items"]], [1101, 1102])
         self.assertEqual([x["id"] for x in h["upcoming"]["items"]], [1103])
 
-    def test_import_missing_metadata_does_not_select_or_save(self):
+    def test_import_missing_metadata_skips_only_unavailable_id(self):
         MODE["missing"] = {424242}
-        with self.assertRaises(HTTPException): self.import_movies(1101, 424242)
-        self.assertEqual(run(catalog.home())["movies"]["total"], 0)
-        self.assertIsNone(run(discover.sources.get("movie", 1101)))
+        out = self.import_movies(1101, 424242)
+        self.assertEqual(out["selected"], [1101])
+        self.assertEqual(out["metadata_failed"][0]["id"], 424242)
+        self.assertEqual(run(catalog.home())["movies"]["total"], 1)
+        self.assertIsNotNone(run(discover.sources.get("movie", 1101)))
+        self.assertIsNone(run(discover.sources.get("movie", 424242)))
+
+    def test_partial_metadata_and_unknown_release(self):
+        MODE["movie_overrides"] = {1101: {"poster_path": None, "overview": "", "vote_count": 0},
+                                   1102: {"release_date": "", "poster_path": None}}
+        out = self.import_movies(1101, 1102)
+        self.assertEqual(out["selected"], [1101, 1102])
+        self.assertEqual(out["partial_metadata"], [1101, 1102])
+        h = run(catalog.home())
+        self.assertEqual(h["movies"]["items"][0]["poster"], "")
+        self.assertEqual(h["upcoming"]["items"][0]["id"], 1102)
+        self.assertTrue(h["upcoming"]["items"][0]["release_pending"])
+
+    def test_legacy_cache_refresh_india_release_even_if_global_released(self):
+        self.import_movies(1101)
+        doc = _db.catalog_titles.docs["movie:1101"]
+        doc.pop("release_meta_version")
+        MODE["movie_overrides"] = {1101: {"status": "Released", "release_dates": {"results": [
+            {"iso_3166_1": "IN", "release_dates": [{"type": 1, "release_date": "2020-01-01T00:00:00.000Z"},
+                                                   {"type": 3, "release_date": "2999-01-01T00:00:00.000Z"}]}
+        ]}}}
+        catalog.invalidate()
+        h = run(catalog.home())
+        self.assertEqual(h["movies"]["total"], 0)
+        self.assertEqual(h["upcoming"]["items"][0]["date"], "2999-01-01")
+        self.assertTrue(h["upcoming"]["items"][0]["upcoming"])
+        self.assertEqual(run(catalog.browse("upcoming", 1, 24))["total"], 1)
+        self.assertEqual(run(catalog.detail("movie", 1101))["date"], "2999-01-01")
 
     def test_cast_and_old_cache_upgrade(self):
         d = run(catalog.detail("movie", 77))

@@ -20,12 +20,12 @@ export function Rating({ value, src }: { value: number | null; src: string }) {
 }
 
 /** Poster with the kind indicator and the rating on it. */
-export function Poster({ c, base }: { c: Pick<MediaCard, "poster" | "title" | "kind" | "rating" | "rating_src">; base: string }) {
+export function Poster({ c, base }: { c: Pick<MediaCard, "poster" | "title" | "kind" | "rating" | "rating_src" | "upcoming" | "release_pending">; base: string }) {
   return (
     <div className="poster">
       <Clapperboard size={22} strokeWidth={1.5} className="ph" />
       <LazyImg src={img(base, c.poster, "w342")} srcSet={`${img(base, c.poster, "w185")} 185w, ${img(base, c.poster, "w342")} 342w, ${img(base, c.poster, "w500")} 500w`} sizes="(max-width: 480px) 33vw, 160px" alt="" />
-      <span className="kind">{c.upcoming ? "Upcoming" : kindLabel(c.kind)}</span>
+      <span className="kind">{c.release_pending ? "Date pending" : c.upcoming ? "Upcoming" : kindLabel(c.kind)}</span>
       <Rating value={c.rating} src={c.rating_src} />
     </div>
   );
@@ -36,7 +36,7 @@ export function PosterCard({ c, base, onOpen }: { c: MediaCard; base: string; on
     <button className="pcard" onClick={() => onOpen(c)} aria-label={`${c.title}${c.year ? `, ${c.year}` : ""}, ${kindLabel(c.kind)}`}>
       <Poster c={c} base={base} />
       <div className="t clamp2">{c.title}</div>
-      <div className="meta">{c.upcoming ? (fmtDate(c.date ?? "") || "Coming soon") : (c.year || "")}</div>
+      <div className="meta">{c.release_pending ? "Release date pending" : c.upcoming ? (fmtDate(c.date ?? "") || "Coming soon") : (c.year || "")}</div>
     </button>
   );
 }

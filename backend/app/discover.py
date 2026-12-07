@@ -128,8 +128,9 @@ async def title(kind: str, tid: int, response: Response, user: dict = Depends(cu
     imdb, db = d.get("imdb_id", ""), get_db()
     d["img_base"] = settings.tmdb_image_base
     d["upcoming"] = cc.movie_upcoming(d)
-    if d["upcoming"]:
-        d["play"] = {"available": False, "reason": "This movie has not been released yet.", "url": "", "progress": cc.progress_state(None)}
+    d["release_pending"] = cc.movie_release_pending(d)
+    if d["upcoming"] or d["release_pending"]:
+        d["play"] = {"available": False, "reason": "Release date is not confirmed." if d["release_pending"] else "This movie has not been released yet.", "url": "", "progress": cc.progress_state(None)}
         return d
     manual = await sources.get(kind, tid)
     if manual is not None or (kind == "movie" and (sources.licensed_movie(tid) is not None or cc.norm_settings(s.get("discover"))["india_auto_movies"])):

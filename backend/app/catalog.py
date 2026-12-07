@@ -25,7 +25,8 @@ from .ssrf import safe_request
 log = logging.getLogger("filexstrem.catalog")
 
 PAGE_SIZE = 20                       # TMDB list pages hold 20 titles
-DETAIL_TTL = {"movie": 7 * 86400, "tv": 86400}
+DETAIL_TTL = {"movie": 86400, "tv": 86400}
+RELEASE_META_VERSION = 2
 SEASON_TTL = 86400
 RATING_TTL = 7 * 86400
 KEEP_DAYS = 60                       # Mongo drops cache rows nobody refreshed for this long (TTL index on expire_at)
@@ -135,14 +136,15 @@ async def detail(kind: str, tid: int) -> dict:
         raise cc.CatalogError("Not found", "not_found")
     db = get_db()
     doc = await _title_doc(kind, tid)
-    if _fresh(doc, "detail_at", DETAIL_TTL[kind]) and doc.get("detail") and "cast" in doc["detail"]:
+    if _fresh(doc, "detail_at", DETAIL_TTL[kind]) and doc.get("detail") and "cast" in doc["detail"] and (kind != "movie" or (doc.get("release_meta_version") == RELEASE_META_VERSION and "date" in doc["detail"])):
         d = dict(doc["detail"])
     else:
-        raw = await tmdb(f"/{kind}/{tid}", append_to_response="external_ids,credits" if kind == "tv" else "credits")
+        raw = await tmdb(f"/{kind}/{tid}", append_to_response="external_ids,credits" if kind == "tv" else "credits,release_dates")
         d = cc.detail(kind, raw)
-        if not d:
+        if not d or d["id"] != tid:
             raise cc.CatalogError("Not found", "not_found")
-        keep = {"detail": d, "detail_at": time.time(), "slim": cc.slim(kind, raw) or (doc or {}).get("slim"), "imdb_id": d["imdb_id"],
+        keep = {"detail": d, "detail_at": time.time(), "slim": cc.slim(kind, raw, partial=kind == "movie") or (doc or {}).get("slim"), "imdb_id": d["imdb_id"],
+                "release_meta_version": RELEASE_META_VERSION, "release_retry_at": 0, "release_not_found": False,
                 "expire_at": _expire()}
         await db.catalog_titles.update_one({"_id": f"{kind}:{tid}"}, {"$set": keep}, upsert=True)
         doc = {**(doc or {}), **keep}
@@ -180,14 +182,18 @@ async def title_slim(kind: str, tid: int) -> dict | None:
             return slim
         if "date" not in slim and "date" in old_detail:
             slim.update(date=old_detail.get("date", ""), status=old_detail.get("status", ""))
-        if "date" in slim and (not cc.movie_upcoming(slim) or _fresh(doc, "detail_at", DETAIL_TTL[kind])):
+        if "date" in slim and doc.get("release_meta_version") == RELEASE_META_VERSION and _fresh(doc, "detail_at", DETAIL_TTL[kind]):
             return slim
-        # Refresh missing release metadata or stale upcoming titles; keep cached data if TMDB is unavailable.
+        # Refresh every selected movie daily, even if the old data marked it released.
+        if _fresh(doc, "release_retry_at", 3600):
+            return None if doc.get("release_not_found") else slim
         try:
             d = await detail(kind, tid)
-            return {**slim, "date": d.get("date", ""), "status": d.get("status", ""), "rating": d.get("rating"), "rating_src": d.get("rating_src", "")}
-        except cc.CatalogError:
-            return slim
+            fresh = await _title_doc(kind, tid)
+            return {**((fresh or {}).get("slim") or slim), "rating": d.get("rating"), "rating_src": d.get("rating_src", "")}
+        except cc.CatalogError as e:
+            await get_db().catalog_titles.update_one({"_id": f"{kind}:{tid}"}, {"$set": {"release_retry_at": time.time(), "release_not_found": e.code == "not_found"}})
+            return None if e.code == "not_found" else slim
     try:
         await detail(kind, tid)
     except cc.CatalogError:
@@ -342,11 +348,11 @@ async def _effective(kind: str, s: dict) -> tuple[list[dict], float]:
     if kind == "movie" and s["india_auto_movies"] and not (doc or {}).get("india_movies"):
         auto = []
     by = {i["id"]: i for i in auto}
-    pinned = []
-    for tid in s["order"][kind]:
-        it = (await title_slim(kind, tid)) if kind == "movie" else (by.get(tid) or await title_slim(kind, tid))
-        if it:
-            pinned.append(it)
+    sem = asyncio.Semaphore(5)
+    async def one(tid):
+        async with sem:
+            return (await title_slim(kind, tid)) if kind == "movie" else (by.get(tid) or await title_slim(kind, tid))
+    pinned = [i for i in await asyncio.gather(*(one(tid) for tid in s["order"][kind])) if i]
     return cc.merge_list(kind, auto, pinned, s), float((doc or {}).get("updated_at") or 0)
 
 
@@ -383,9 +389,9 @@ async def home() -> dict:
                 continue
             items, updated = await _effective(kind, s)
             if kind == "movie":
-                upcoming = [i for i in items if cc.movie_upcoming(i)]
+                upcoming = [i for i in items if cc.not_released(i)]
                 upcoming.sort(key=lambda i: i.get("date") or "9999-12-31")
-                items = [i for i in items if not cc.movie_upcoming(i)]
+                items = [i for i in items if not cc.not_released(i)]
                 out["upcoming"] = {"items": [cc.card(i) for i in upcoming], "total": len(upcoming), "updated_at": updated}
             out[key] = {"items": [cc.card(i) for i in items], "total": len(items), "updated_at": updated}
         if s["featured_enabled"]:
@@ -393,7 +399,7 @@ async def home() -> dict:
                 if not cc.kind_enabled(s, f["kind"]) or f["id"] not in s["order"][f["kind"]] or f["id"] in s["excluded"][f["kind"]]:
                     continue
                 it = await title_slim(f["kind"], f["id"])
-                if it and not cc.movie_upcoming(it):
+                if it and not cc.not_released(it):
                     out["featured"].append(cc.featured_card(it))
     _home_cache["home"] = (time.monotonic(), out)
     return out
@@ -408,7 +414,7 @@ async def browse(kind: str, page: int, limit: int) -> dict:
         raise cc.CatalogError("Not found", "not_found")
     items, _ = await _effective(kind, s)
     if kind == "movie":
-        items = [i for i in items if cc.movie_upcoming(i) == upcoming]
+        items = [i for i in items if cc.not_released(i) == upcoming]
         if upcoming:
             items.sort(key=lambda i: i.get("date") or "9999-12-31")
     res = cc.paginate([cc.card(i) for i in items], page, limit)
@@ -477,11 +483,9 @@ async def scheduler(poll: float = 600.0) -> None:
         try:
             if configured():
                 s = cc.json_catalog_settings((await get_settings(fresh=True)).get("discover"))
-                if s["india_auto_movies"] and await _due("movie", s):
-                    try:
-                        await refresh("movie")
-                    except cc.CatalogError as e:
-                        log.warning("India movies update failed: %s", e.message)
+                if s["movies_enabled"] and s["order"]["movie"]:
+                    await _effective("movie", s)
+                    invalidate()
         except asyncio.CancelledError:
             raise
         except Exception:

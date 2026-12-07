@@ -5,7 +5,7 @@ module extracts or guesses a stream. Playback links are built from an IMDb ID pl
 streaming source that the administrator configured (see hdplay4u.py).
 """
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 KINDS = ("movie", "tv")
 KIND_LABEL = {"movie": "Movie", "tv": "Series"}
@@ -74,34 +74,71 @@ def pick_rating(tmdb_vote, tmdb_votes, imdb) -> tuple[float | None, str]:
     return None, ""
 
 
+def _release_day(value):
+    try:
+        return date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def india_today():
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+
+
+def movie_release_date(raw: dict) -> str:
+    """Prefer Indian public release dates, not festival premieres. Fall back to TMDB's general date."""
+    dates = raw.get("release_dates") or {}
+    candidates = []
+    for region in dates.get("results", []) if isinstance(dates, dict) else []:
+        if not isinstance(region, dict) or region.get("iso_3166_1") != "IN":
+            continue
+        for row in region.get("release_dates") or []:
+            if not isinstance(row, dict) or row.get("type") not in (2, 3, 4, 5, 6):
+                continue
+            value = _text(row.get("release_date"), 10)
+            if _release_day(value):
+                candidates.append(value)
+    fallback = _text(raw.get("release_date"), 10)
+    return min(candidates) if candidates else (fallback if _release_day(fallback) else "")
+
+
 def movie_upcoming(item: dict, today: date | None = None) -> bool:
-    """TMDB release metadata only; unknown dates are not guessed from ratings or the year."""
     if item.get("kind") != "movie":
         return False
-    today = today or date.today()
-    try:
-        released_on = date.fromisoformat(item.get("date") or item.get("release_date") or "")
-    except (ValueError, TypeError):
-        released_on = None
+    today = today or india_today()
+    released_on = _release_day(item.get("date") or item.get("release_date") or "")
     status = str(item.get("status") or "").strip().lower()
     return bool((released_on and released_on > today) or status in {"rumored", "planned", "in production", "post production"})
 
 
+def movie_release_pending(item: dict) -> bool:
+    return (item.get("kind") == "movie" and not movie_upcoming(item)
+            and not _release_day(item.get("date") or item.get("release_date") or "")
+            and str(item.get("status") or "").strip().lower() != "released")
+
+
+def not_released(item: dict) -> bool:
+    return movie_upcoming(item) or movie_release_pending(item)
+
+
 # ------------------------------------------------------------------ TMDB -> our shapes
-def slim(kind: str, raw: dict, imdb_rating: float | None = None) -> dict | None:
+def slim(kind: str, raw: dict, imdb_rating: float | None = None, *, partial: bool = False) -> dict | None:
     """One TMDB list/detail entry -> the small card we store. None when it has no id, title or poster (not showable)."""
     if kind not in KINDS or not isinstance(raw, dict) or raw.get("adult"):
         return None
     tid = _int(raw.get("id"))
     title = _text(raw.get("title") if kind == "movie" else raw.get("name"), 200)
     poster = img_path(raw.get("poster_path"))
-    if tid <= 0 or not title or not poster:
+    if tid <= 0 or (not partial and (not title or not poster)):
         return None
+    if not title:
+        title = _text(raw.get("original_title") if kind == "movie" else raw.get("original_name"), 200) or f"{KIND_LABEL[kind]} #{tid}"
+    release = movie_release_date(raw) if kind == "movie" else _text(raw.get("first_air_date"), 10)
     rating, src = pick_rating(raw.get("vote_average"), raw.get("vote_count"), imdb_rating)
     return {
         "id": tid, "kind": kind, "title": title,
-        "year": year_of(raw.get("release_date") if kind == "movie" else raw.get("first_air_date")),
-        "date": _text(raw.get("release_date") if kind == "movie" else raw.get("first_air_date"), 10),
+        "year": year_of(release),
+        "date": release,
         "status": _text(raw.get("status"), 40),
         "poster": poster, "backdrop": img_path(raw.get("backdrop_path")),
         "overview": _text(raw.get("overview"), 240),
@@ -122,7 +159,8 @@ def with_rating(item: dict, imdb_rating: float | None, tmdb_vote=None, tmdb_vote
 def card(item: dict) -> dict:
     """What a rail / grid card needs (and nothing else), keeping list payloads small."""
     return {**{k: item.get(k) for k in ("id", "kind", "title", "year", "poster", "rating", "rating_src")},
-            "date": item.get("date", ""), "upcoming": movie_upcoming(item)}
+            "date": item.get("date", ""), "upcoming": movie_upcoming(item),
+            **({"release_pending": True} if movie_release_pending(item) else {})}
 
 
 def featured_card(item: dict) -> dict:
@@ -148,7 +186,7 @@ def cast_credits(credits) -> list[dict]:
 
 def detail(kind: str, raw: dict) -> dict | None:
     """TMDB detail (with external_ids appended for series) -> the detail page payload."""
-    base = slim(kind, raw)
+    base = slim(kind, raw, partial=kind == "movie")
     if not base or not isinstance(raw, dict):
         return None
     ext = raw.get("external_ids") if isinstance(raw.get("external_ids"), dict) else {}
@@ -157,7 +195,7 @@ def detail(kind: str, raw: dict) -> dict | None:
     genres = [_text(g.get("name"), 40) for g in raw.get("genres") or [] if isinstance(g, dict) and g.get("name")][:5]
     if kind == "movie":
         runtime = _int(raw.get("runtime"))
-        date_ = _text(raw.get("release_date"), 10)
+        date_ = base["date"]
     else:
         rt = [x for x in raw.get("episode_run_time") or [] if _int(x) > 0]
         runtime = _int(rt[0]) if rt else 0

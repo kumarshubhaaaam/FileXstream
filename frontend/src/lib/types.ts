@@ -118,6 +118,7 @@ export interface MediaCard {
   year: number;
   date?: string;
   upcoming?: boolean;
+  release_pending?: boolean;
   poster: string;                       // TMDB image path, sized with img()
   rating: number | null;
   rating_src: "" | "imdb" | "tmdb";     // the score is only labelled IMDb when it really is the IMDb rating
@@ -156,6 +157,7 @@ export interface TitleDetail {
   year: number;
   date: string;
   upcoming?: boolean;
+  release_pending?: boolean;
   runtime: number;
   genres: string[];
   cast?: { id: number; name: string; character: string; profile: string }[];

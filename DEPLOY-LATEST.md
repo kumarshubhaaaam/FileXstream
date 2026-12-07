@@ -11,7 +11,7 @@ sudo docker compose ps
 
 Keep the existing .env and MongoDB volume. Do not run `docker compose down -v`. The app port is bound to 127.0.0.1:8000 for a local HTTPS reverse proxy. Check the existing proxy before changing its setup.
 
-Reload the admin page. Under Movies & Series, look for Catalog build: 2026-12-07.5, JSON-only movie catalog, Movie Sources · JSON Import, Clear all and Edit source. Metadata import does not grant playback rights. Configure playback only for content and providers you are authorized to use.
+Reload the admin page. Under Movies & Series, look for Catalog build: 2026-12-07.7, JSON-only movie catalog, Movie Sources · JSON Import, Clear all and Edit source. Metadata import does not grant playback rights. Configure playback only for content and providers you are authorized to use.
 
 ## Bulk licensed movie sources
 
@@ -42,3 +42,9 @@ No new environment variables. Continue using the existing TMDB key and approved 
 - External player headings are simplified. Source details remain accessible below the player, and any embedded site's own UI is unchanged.
 - The series-only search placeholder TS2367 build error is corrected.
 - Existing catalog database and environment settings need no migration or new variable.
+
+## Catalog build 2026-12-07.7: release metadata and partial imports
+
+Existing JSON-selected movies refresh automatically using TMDB release dates and status, prioritizing Indian public release dates (excluding premieres). Stale pre-update records are refreshed on catalog load; subsequent refreshes use a 24-hour detail cache. The background scheduler checks selected movies periodically. Unknown release dates without a released status appear as Date pending rather than being presented as released. Release dates are metadata, not streaming rights or OTT availability.
+
+A valid TMDB movie response can now be imported without a poster, rating, overview or date. No invented metadata is used; missing images show a placeholder. A completely unavailable/invalid TMDB ID is reported individually and does not cancel the other valid imports. Invalid URL/rights/JSON validation still rejects the batch before source writes. Existing playback restrictions remain unchanged. No new environment variables or database deletion.
